@@ -11,8 +11,10 @@ What it does now. Keep it current in the same change, and lean.
   end without NowPlaying), centred top to bottom, reserving nothing. Owned by `Shell_TrayWnd` so it
   stays above the taskbar, raised again when the taskbar rises over it, and it follows the taskbar
   and NowPlaying each second and a restarted Explorer (hiding while no taskbar exists). It
-  registers with `SHAppBarMessage` (`ABM_NEW`, claiming no space) to hear taskbar moves and
-  full-screen apps, hiding while an app is full screen.
+  registers with `SHAppBarMessage` (`ABM_NEW`, claiming no space) to hear taskbar moves. It hides
+  while the foreground window covers the main taskbar's monitor (`pk::taskbar`, NowPlaying's
+  rule), checked each second and whenever the shell reports a full-screen app (its report doesn't
+  say on which monitor).
 - **Scaling**: every design pixel is a whole number of device pixels, the nearest to the taskbar's
   scaling and at least 1 (100% and 125%: 1; 150% to 225%: 2; 250%: 3), so the dot matrix and the
   engraving stay sharp. The panels are half again the bar's size (at 100%, 1.5 device pixels a
