@@ -1,12 +1,10 @@
 //! Taskbar-docked layered Win32 window for NowPlaying.
-//! Owns the message loop, atomic `GWLP_HWNDPARENT = Shell_TrayWnd` Z-order docking, adaptive
-//! 60fps animation timer, mouse hover/scrub hit-testing, and dark/light right-click context menu.
+//! Owns the message loop, atomic `GWLP_HWNDPARENT = Shell_TrayWnd` Z-order docking, the 60fps
+//! meter timer, hover, key and scrub hit-testing, and the dark/light right-click context menu.
 use crate::app;
 use crate::audio::AudioMeter;
 use crate::ipc;
-use crate::render::{
-    DEFAULT_TASKBAR_H, FrameState, HoverTarget, NEXT_RECT, PLAY_RECT, PREV_RECT, Renderer, window_metrics,
-};
+use crate::render::{self, Frame, KEY_HIT, Renderer};
 use crate::settings::{self, Settings};
 use crate::smtc::{MediaCommand, MediaSnapshot, SmtcClient};
 use alloc::boxed::Box;
@@ -15,7 +13,6 @@ use pk::w;
 use pk_windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
@@ -47,7 +44,21 @@ const MENU_NEXT: usize = 103;
 const MENU_VIS_TOGGLE: usize = 104;
 const MENU_EXIT: usize = 105;
 
+/// A taskbar's height at 100% where there's no taskbar to read.
+const DEFAULT_TASKBAR_H: i32 = 48;
+
 static mut GLOBAL_HWND: HWND = null_mut();
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HoverTarget {
+    None,
+    Prev,
+    Play,
+    Next,
+    Scrub,
+    /// The cover and the title: a click brings the playing app to the front.
+    App,
+}
 
 struct AppState {
     hwnd: HWND,
@@ -65,21 +76,13 @@ struct AppState {
     win_y: i32,
     win_w: i32,
     win_h: i32,
-    pad_px: i32,
-    dpi: u32,
     hidden: bool,
-    // Hover & animation state
-    strip_hovered: bool,
+    // Hover state
     tracking_leave: bool,
     hover_target: HoverTarget,
     pressed: HoverTarget,
     scrub_dragging: bool,
     scrub_hover_ratio: f32,
-    drag_pos_sec: f64,
-    strip_hover_alpha: f32,
-    btn_hover_alpha: [f32; 3],
-    scrub_active_alpha: f32,
-    last_frame_ms: u64,
     fast_timer_on: bool,
     zorder_checks_left: u8,
 }
@@ -105,7 +108,6 @@ pub fn run() -> u32 {
         return 1;
     }
 
-    let init = window_metrics(96, DEFAULT_TASKBAR_H as i32);
     let hwnd = unsafe {
         CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST,
@@ -114,8 +116,8 @@ pub fn run() -> u32 {
             WS_POPUP,
             0,
             0,
-            init.win_w,
-            init.win_h,
+            render::W,
+            pk_lcd::BAR_H,
             null_mut(),
             null_mut(),
             hinst,
@@ -126,8 +128,7 @@ pub fn run() -> u32 {
         return 1;
     }
 
-    let dpi = read_taskbar_dpi();
-    let Some(renderer) = Renderer::new(dpi) else {
+    let Some(renderer) = Renderer::new(pk_lcd::scale(read_taskbar_dpi())) else {
         unsafe { DestroyWindow(hwnd) };
         return 1;
     };
@@ -155,20 +156,12 @@ pub fn run() -> u32 {
         win_y: i32::MIN,
         win_w: 0,
         win_h: 0,
-        pad_px: 0,
-        dpi,
         hidden: true,
-        strip_hovered: false,
         tracking_leave: false,
         hover_target: HoverTarget::None,
         pressed: HoverTarget::None,
         scrub_dragging: false,
         scrub_hover_ratio: 0.0,
-        drag_pos_sec: 0.0,
-        strip_hover_alpha: 0.0,
-        btn_hover_alpha: [0.0; 3],
-        scrub_active_alpha: 0.0,
-        last_frame_ms: unsafe { GetTickCount64() },
         fast_timer_on: false,
         zorder_checks_left: 0,
     });
@@ -246,7 +239,9 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
         return 0;
     }
     if msg == st.reload_msg {
+        // its own settings, and Pulse's theme: Pulse sends this when its settings change
         st.settings = Settings::load();
+        st.renderer.reload_theme();
         st.update_audio_active();
         st.dock_to_taskbar(true);
         st.render_now();
@@ -302,7 +297,8 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
         }
         WM_TIMER => {
             if wparam == TIMER_FRAME {
-                st.tick_animation();
+                st.render_now();
+                st.sync_frame_timer();
             } else if wparam == TIMER_HOUSEKEEP {
                 let light = settings::taskbar_is_light();
                 if light != st.light_taskbar {
@@ -335,10 +331,8 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                 unsafe { TrackMouseEvent(&mut tme) };
                 st.tracking_leave = true;
             }
-            st.strip_hovered = true;
             if st.scrub_dragging {
                 st.scrub_hover_ratio = st.scrub_ratio(x);
-                st.drag_pos_sec = (st.scrub_hover_ratio as f64) * st.media.duration_sec();
                 st.render_now();
             } else {
                 st.hover_target = st.hit_test(x, y);
@@ -352,12 +346,12 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
         }
         WM_MOUSELEAVE => {
             st.tracking_leave = false;
-            st.strip_hovered = false;
             if !st.scrub_dragging {
                 st.hover_target = HoverTarget::None;
                 st.pressed = HoverTarget::None;
             }
             st.sync_frame_timer();
+            st.render_now();
             return 0;
         }
         WM_LBUTTONDOWN => {
@@ -366,7 +360,6 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                 HoverTarget::Scrub if st.media.duration_sec() > 0.0 => {
                     st.scrub_dragging = true;
                     st.scrub_hover_ratio = st.scrub_ratio(x);
-                    st.drag_pos_sec = (st.scrub_hover_ratio as f64) * st.media.duration_sec();
                     unsafe { SetCapture(hwnd) };
                     st.sync_frame_timer();
                     st.render_now();
@@ -439,16 +432,15 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
 
 impl AppState {
     fn hit_test(&mut self, x: f32, y: f32) -> HoverTarget {
-        let scrub = self.renderer.scrub_rect(&self.media);
-        if in_rect(x, y, PREV_RECT) {
+        if in_rect(x, y, KEY_HIT[0]) {
             HoverTarget::Prev
-        } else if in_rect(x, y, PLAY_RECT) {
+        } else if in_rect(x, y, KEY_HIT[1]) {
             HoverTarget::Play
-        } else if in_rect(x, y, NEXT_RECT) {
+        } else if in_rect(x, y, KEY_HIT[2]) {
             HoverTarget::Next
-        } else if in_rect(x, y, scrub) {
+        } else if in_rect(x, y, render::scrub_rect()) {
             HoverTarget::Scrub
-        } else if !self.media.aumid.is_empty() && in_rect(x, y, self.renderer.app_rect(&self.media, self.settings.visualizer)) {
+        } else if !self.media.aumid.is_empty() && self.renderer.on_app(x, y) {
             HoverTarget::App
         } else {
             HoverTarget::None
@@ -456,7 +448,7 @@ impl AppState {
     }
 
     fn scrub_ratio(&mut self, x: f32) -> f32 {
-        let scrub = self.renderer.scrub_rect(&self.media);
+        let scrub = render::scrub_rect();
         ((x - scrub.0) / (scrub.2 - scrub.0)).clamp(0.0, 1.0)
     }
 
@@ -472,11 +464,10 @@ impl AppState {
         }
     }
 
+    /// The pointer in design pixels from the strip's top left.
     fn lparam_to_dips(&self, lparam: LPARAM) -> (f32, f32) {
-        let px_x = (lparam & 0xFFFF) as i16 as f32 - self.pad_px as f32;
-        let px_y = ((lparam >> 16) & 0xFFFF) as i16 as f32 - self.pad_px as f32;
-        let scale = (self.dpi.max(96)) as f32 / 96.0;
-        (px_x / scale, px_y / scale)
+        let k = self.renderer.scale() as f32;
+        ((lparam & 0xFFFF) as i16 as f32 / k, ((lparam >> 16) & 0xFFFF) as i16 as f32 / k)
     }
 
     fn update_audio_active(&self) {
@@ -484,31 +475,14 @@ impl AppState {
         self.audio.set_active(on);
     }
 
+    /// The meter moves while it's on and something plays; nothing else animates.
     fn needs_fast_timer(&self) -> bool {
-        if self.hidden {
-            return false;
-        }
-        let target_strip = if self.strip_hovered || self.scrub_dragging { 1.0 } else { 0.0 };
-        if (self.strip_hover_alpha - target_strip).abs() > 0.005 {
-            return true;
-        }
-        let target_scrub = if self.hover_target == HoverTarget::Scrub || self.scrub_dragging { 1.0 } else { 0.0 };
-        if (self.scrub_active_alpha - target_scrub).abs() > 0.005 {
-            return true;
-        }
-        for i in 0..3 {
-            let t = if btn_index(self.hover_target) == Some(i) { 1.0 } else { 0.0 };
-            if (self.btn_hover_alpha[i] - t).abs() > 0.005 {
-                return true;
-            }
-        }
-        self.settings.visualizer && self.media.active && self.media.playing
+        !self.hidden && self.settings.visualizer && self.media.active && self.media.playing
     }
 
     fn sync_frame_timer(&mut self) {
         let want = self.needs_fast_timer();
         if want && !self.fast_timer_on {
-            self.last_frame_ms = unsafe { GetTickCount64() };
             unsafe { SetTimer(self.hwnd, TIMER_FRAME, 16, None) };
             self.fast_timer_on = true;
         } else if !want && self.fast_timer_on {
@@ -517,48 +491,20 @@ impl AppState {
         }
     }
 
-    fn tick_animation(&mut self) {
-        let now = unsafe { GetTickCount64() };
-        let dt_ms = (now.saturating_sub(self.last_frame_ms)).clamp(1, 50) as f32;
-        self.last_frame_ms = now;
-
-        // Win11 Fluent hover timings: 85 ms in, 167 ms out
-        let target_strip = if self.strip_hovered || self.scrub_dragging { 1.0 } else { 0.0 };
-        self.strip_hover_alpha = step_fade(self.strip_hover_alpha, target_strip, dt_ms, 85.0, 167.0);
-
-        for i in 0..3 {
-            let t = if btn_index(self.hover_target) == Some(i) { 1.0 } else { 0.0 };
-            self.btn_hover_alpha[i] = step_fade(self.btn_hover_alpha[i], t, dt_ms, 85.0, 150.0);
-        }
-
-        let target_scrub = if self.hover_target == HoverTarget::Scrub || self.scrub_dragging { 1.0 } else { 0.0 };
-        self.scrub_active_alpha = step_fade(self.scrub_active_alpha, target_scrub, dt_ms, 110.0, 130.0);
-
-        self.render_now();
-        self.sync_frame_timer();
-    }
-
     fn render_now(&mut self) {
         if self.hidden {
             return;
         }
-        let bands = if self.settings.visualizer && self.media.playing { self.audio.read_bands() } else { [0.0; 5] };
-        let frame = FrameState {
+        let bands = self.settings.visualizer.then(|| if self.media.playing { self.audio.read_bands() } else { [0.0; 5] });
+        let scrubbing = self.scrub_dragging || self.hover_target == HoverTarget::Scrub;
+        let frame = Frame {
             media: &self.media,
-            light_taskbar: self.light_taskbar,
-            show_visualizer: self.settings.visualizer,
             bands,
-            strip_hover_alpha: self.strip_hover_alpha,
-            btn_hover_alpha: self.btn_hover_alpha,
             app_hover: self.hover_target == HoverTarget::App || self.pressed == HoverTarget::App,
-            btn_pressed: btn_index(self.pressed),
-            scrub_active_alpha: self.scrub_active_alpha,
-            scrub_hover: self.hover_target == HoverTarget::Scrub,
-            scrub_dragging: self.scrub_dragging,
-            scrub_hover_ratio: self.scrub_hover_ratio,
-            drag_pos_sec: self.drag_pos_sec,
+            pressed: btn_index(self.pressed),
+            scrub: scrubbing.then_some(self.scrub_hover_ratio),
         };
-        self.renderer.render_to_window(self.hwnd, self.win_x, self.win_y, &frame);
+        self.renderer.show(self.hwnd, self.win_x, self.win_y, &frame);
     }
 
     fn dock_to_taskbar(&mut self, force: bool) {
@@ -577,15 +523,10 @@ impl AppState {
                 return;
             }
             let sy = unsafe { GetSystemMetrics(SM_CYSCREEN) };
-            let tb_h = DEFAULT_TASKBAR_H as i32;
-            let m = window_metrics(96, tb_h);
-            self.dpi = 96;
-            self.renderer.set_layout(96, m);
-            self.win_w = m.win_w;
-            self.win_h = m.win_h;
-            self.pad_px = m.pad;
+            self.renderer.set_scale(1);
+            (self.win_w, self.win_h) = self.renderer.size();
             self.win_x = 0;
-            self.win_y = sy - tb_h;
+            self.win_y = pk_lcd::bar_top(&RECT { left: 0, top: sy - DEFAULT_TASKBAR_H, right: 0, bottom: sy }, 1);
             self.hidden = false;
             unsafe {
                 SetWindowPos(self.hwnd, (-1isize) as HWND, self.win_x, self.win_y, self.win_w, self.win_h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -605,23 +546,20 @@ impl AppState {
         if unsafe { GetWindowRect(tray, &mut tb) } == 0 {
             return;
         }
-        let dpi = unsafe { GetDpiForWindow(tray) }.max(96);
-        let tb_h = tb.bottom - tb.top;
-        // Hover area spans the taskbar edge-to-edge (no L/T/B padding); the strip content inside
-        // keeps equal left/top/bottom padding (`m.pad`, 4 DIPs on a standard 48 DIP taskbar).
-        let m = window_metrics(dpi, tb_h);
-
+        // whole device pixels a design pixel, at the taskbar's left end, its ink rows centred as
+        // Pulse's are, so the two bars line up
+        let k = pk_lcd::scale(unsafe { GetDpiForWindow(tray) });
+        let scale_changed = k != self.renderer.scale();
+        self.renderer.set_scale(k);
+        let (w, h) = self.renderer.size();
         let x = tb.left;
-        let y = tb.top;
-        let w = m.win_w;
-        let h = m.win_h;
+        let y = pk_lcd::bar_top(&tb, k);
 
         let should_hide = hide_for_idle || pk::taskbar::is_fullscreen(tray, self.hwnd);
         let visible_now = unsafe { IsWindowVisible(self.hwnd) } != 0;
         let need_show = !should_hide && !visible_now;
         let below_tray = !should_hide && is_below_window(self.hwnd, tray);
-        let dpi_changed = dpi != self.dpi;
-        let layout_changed = w != self.win_w || h != self.win_h || m.pad != self.pad_px || dpi_changed;
+        let layout_changed = w != self.win_w || h != self.win_h || scale_changed;
         let geom_changed = force || owner_changed || x != self.win_x || y != self.win_y || layout_changed;
         let vis_changed = should_hide != self.hidden || need_show;
         if !geom_changed && !vis_changed && !below_tray {
@@ -633,10 +571,7 @@ impl AppState {
         self.win_y = y;
         self.win_w = w;
         self.win_h = h;
-        self.pad_px = m.pad;
-        self.dpi = dpi;
         self.hidden = should_hide;
-        self.renderer.set_layout(dpi, m);
 
         if should_hide {
             self.stop_zorder_settle();
@@ -715,15 +650,6 @@ impl AppState {
             _ => {}
         }
     }
-}
-
-fn step_fade(cur: f32, target: f32, dt_ms: f32, in_ms: f32, out_ms: f32) -> f32 {
-    if (cur - target).abs() < 0.005 {
-        return target;
-    }
-    let dur = if target > cur { in_ms } else { out_ms };
-    let step = dt_ms / dur;
-    if target > cur { (cur + step).min(1.0) } else { (cur - step).max(0.0) }
 }
 
 fn in_rect(x: f32, y: f32, r: (f32, f32, f32, f32)) -> bool {
