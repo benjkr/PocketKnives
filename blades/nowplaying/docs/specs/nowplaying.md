@@ -30,7 +30,8 @@ BGRA layered window (`UpdateLayeredWindow`):
   - the artist on its own row, the same way at the font's own size (10 px glyphs);
   - the bottom row: the 5-band meter (bars over a filled body, a dot each when paused, none with
     the meter off), the elapsed time and the length in seven segments (`888:88`, minutes up to 999,
-    unused cells unlit; no length for a live stream), and between them the timeline as Pulse's
+    unused cells unlit; for live media, which has none, the elapsed cells unlit and `LIVE` in the pixel
+    font at twice the dot size in the length's place), and between them the timeline as Pulse's
     list share bar: three rows of bar to the position over a dotted fourth row.
   - Play and pause annunciators under the keys, one lit.
 - **The keys**: previous, play-pause and next as Pulse's keys (`13 x 8`, the theme's key colours,
@@ -85,7 +86,7 @@ BGRA layered window (`UpdateLayeredWindow`):
 - Settings live in `%APPDATA%\NowPlaying\settings.ini` (or `nowplaying-preview.ini` beside the exe
   when `POCKETKNIVES_SETTINGS_PREVIEW=1`): `visualizer` (`1` | `0`). The theme is Pulse's setting.
 - `--preview-render PATH` draws the strip over a slice of dark taskbar with a sample track:
-  `--theme NAME` (default Pulse's), `--scale 1-4` (default 2), `--sample latin|jp|jp2|long`,
+  `--theme NAME` (default Pulse's), `--scale 1-4` (default 2), `--sample latin|jp|jp2|long|live`,
   `--paused`, `--scrub 0..1`, `--press prev|play|next`, `--hover-app`, `--no-meter`,
   `--cover FILE` (an image for the cover).
 - Sign-in autostart uses `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\NowPlaying` via

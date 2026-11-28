@@ -25,7 +25,7 @@ const HELP: &str = "NowPlaying \u{2014} live media cover, seekable timeline and 
   NowPlaying.exe --version              print version\r\n\
 \r\n\
 Preview options: --theme NAME (default: Pulse's), --scale 1|2|3|4 (default 2),\r\n\
-  --sample latin|jp|jp2|long, --paused, --scrub 0..1, --press prev|play|next, --hover-app,\r\n\
+  --sample latin|jp|jp2|long|live, --paused, --scrub 0..1, --press prev|play|next, --hover-app,\r\n\
   --no-meter, --cover FILE";
 
 pub fn run(args: &[String]) -> u32 {
@@ -177,11 +177,12 @@ fn preview_render_cmd(out: &mut Writer, path: &str, opts: &[String]) -> u32 {
                 }
                 _ => 0,
             },
-            ("--sample", Some(v @ ("latin" | "jp" | "jp2" | "long"))) => {
+            ("--sample", Some(v @ ("latin" | "jp" | "jp2" | "long" | "live"))) => {
                 sample = match v {
                     "jp" => "jp",
                     "jp2" => "jp2",
                     "long" => "long",
+                    "live" => "live",
                     _ => "latin",
                 };
                 2
@@ -247,6 +248,7 @@ fn preview_render_cmd(out: &mut Writer, path: &str, opts: &[String]) -> u32 {
         "jp" => ("\u{591c}\u{306b}\u{99c6}\u{3051}\u{308b}", "YOASOBI", 261, 151),
         "jp2" => ("Lemon", "\u{7c73}\u{6d25}\u{7384}\u{5e2b}", 255, 70),
         "long" => ("Scenes from an Italian Restaurant (Live at Shea Stadium)", "Billy Joel", 245, 62),
+        "live" => ("Lofi Hip Hop Radio", "Lofi Girl", 0, 0),
         _ => ("Midnight City", "M83", 243, 84),
     };
     let media = MediaSnapshot {

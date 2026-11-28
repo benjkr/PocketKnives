@@ -42,7 +42,7 @@ commands here and in this blade's `docs/` are from `blades/nowplaying/`.
 - `--version`, `--help`, `--settings`, `--set` (with `POCKETKNIVES_SETTINGS_PREVIEW=1`),
   `--status`, and `--preview-render` all exit cleanly and produce expected output.
 - On visual changes, look at `--preview-render` PNGs for every theme at `--scale 1` and `2`, with a
-  cover, paused, scrubbing, a key held and the `jp`, `jp2` and `long` samples.
+  cover, paused, scrubbing, a key held and the `jp`, `jp2`, `long` and `live` samples.
 
 ## Specs
 

@@ -72,6 +72,8 @@ const GLARE_HORIZON: f32 = 0.395;
 const GLARE_STOPS: usize = 10;
 const GLINT_REACH: f32 = 23.0;
 const GLINT: f32 = 2.4;
+/// What stands in the length's place for live media.
+const LIVE: &str = "LIVE";
 /// Every time has these cells: minutes up to 999.
 const CLOCK: &str = "888:88";
 /// The keys: left edges, top, size, and the areas that take their clicks.
@@ -485,9 +487,17 @@ fn lcd_content(pen: &mut Pen, f: &Frame, names: &Names) {
         _ => pos,
     };
     let readout = |text: &str| -> Readout { lcd::readout(text, CLOCK, &SMALL, false, 0) };
-    pen.readout(&readout(&clock(shown)), OX + ex as f32, OY + SEG_ROW);
-    let length = if dur > 0.0 { clock(dur) } else { String::new() };
-    pen.readout(&readout(&length), OX + tot as f32, OY + SEG_ROW);
+    // live media has no position to show either: the elapsed cells stay unlit
+    let elapsed = if dur > 0.0 { clock(shown) } else { String::new() };
+    pen.readout(&readout(&elapsed), OX + ex as f32, OY + SEG_ROW);
+    if dur > 0.0 {
+        pen.readout(&readout(&clock(dur)), OX + tot as f32, OY + SEG_ROW);
+    } else {
+        // live media has no length: LIVE in its place, right-aligned, as tall as the digits
+        let live = pixfont::text(LIVE);
+        let right = tot + readout("").w as i32;
+        pen.bitmap(&live, OX + (right - 2 * live.w as i32) as f32, OY + SEG_ROW - 1.0, 2);
+    }
 }
 
 /// The cover's picture cut down to the colour screen's pixels, straight colour.
