@@ -14,6 +14,7 @@
 //!   preview switch. [`error`]: Windows' text for an error code. [`reg`]: the registry.
 //! - [`instance`]: a named mutex (one copy per session), finding a running copy's window.
 //! - [`sync`], [`thread`]: a lock and threads, for blades with a worker thread.
+//! - [`taskbar`]: whether a full-screen window covers a taskbar blade (dwmapi, only if called).
 #![no_std]
 
 extern crate alloc;
@@ -27,6 +28,7 @@ pub mod out;
 pub mod panic;
 pub mod reg;
 pub mod sync;
+pub mod taskbar;
 pub mod thread;
 pub mod wide;
 

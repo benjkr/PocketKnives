@@ -371,15 +371,34 @@ impl App {
         Some((k, (left, tb.top + (tb.bottom - tb.top - rows * k).max(0) / 2 - ink * k)))
     }
 
-    /// The second's tick: follows the taskbar and NowPlaying, and comes back above the taskbar
-    /// when it rose over the bar.
+    /// Hides the bar while a full-screen window covers its taskbar's monitor and lays it out
+    /// again after; true while hidden for one.
+    fn follow_fullscreen(&mut self) -> bool {
+        let fullscreen = !self.tray.is_null() && pk::taskbar::is_fullscreen(self.tray, self.hwnd);
+        if fullscreen != self.fullscreen {
+            self.fullscreen = fullscreen;
+            if fullscreen {
+                self.set_hover(None);
+                unsafe {
+                    ShowWindow(self.panel_hwnd, SW_HIDE);
+                    ShowWindow(self.hwnd, SW_HIDE);
+                }
+            } else {
+                self.place();
+            }
+        }
+        fullscreen
+    }
+
+    /// The second's tick: hides for a full-screen window, follows the taskbar and NowPlaying,
+    /// and comes back above the taskbar when it rose over the bar.
     fn tick(&mut self) {
         if self.procs_until != 0 && self.procs_until <= ms() {
             self.collector.set_procs(false);
             self.procs_until = 0;
         }
         self.sample();
-        if self.fullscreen {
+        if self.follow_fullscreen() {
             return;
         }
         if self.tray.is_null() {
@@ -776,17 +795,8 @@ unsafe extern "system" fn bar_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             match wp as u32 {
                 ABN_POSCHANGED => app.place(),
                 ABN_FULLSCREENAPP => {
-                    // Hide while a full-screen app is up, as the taskbar does.
-                    app.fullscreen = lp != 0;
-                    if app.fullscreen {
-                        app.set_hover(None);
-                        unsafe {
-                            ShowWindow(app.panel_hwnd, SW_HIDE);
-                            ShowWindow(hwnd, SW_HIDE);
-                        }
-                    } else if !app.tray.is_null() {
-                        unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
-                    }
+                    // only a prompt to look: it doesn't say which monitor the app is on
+                    app.follow_fullscreen();
                 }
                 _ => {}
             }

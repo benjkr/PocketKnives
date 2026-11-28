@@ -10,13 +10,10 @@ use crate::render::{
 use crate::settings::{self, Settings};
 use crate::smtc::{MediaCommand, MediaSnapshot, SmtcClient};
 use alloc::boxed::Box;
-use core::ffi::c_void;
 use core::ptr::{null, null_mut};
 use pk::w;
 use pk_windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
-use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
@@ -27,9 +24,9 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 const WM_MOUSELEAVE: u32 = 0x02A3;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW,
-    EVENT_SYSTEM_FOREGROUND, FindWindowW, GW_HWNDPREV, GWLP_HWNDPARENT, GWLP_USERDATA, GetClassNameW, GetCursorPos,
-    GetForegroundWindow, GetMessageW, GetShellWindow, GetSystemMetrics, GetWindow, GetWindowLongPtrW, GetWindowRect, IDC_ARROW,
-    IDC_HAND, IsIconic, IsWindowVisible, KillTimer, LoadCursorW, MA_NOACTIVATE, MF_CHECKED, MF_SEPARATOR, MF_STRING, MSG,
+    EVENT_SYSTEM_FOREGROUND, FindWindowW, GW_HWNDPREV, GWLP_HWNDPARENT, GWLP_USERDATA, GetCursorPos,
+    GetForegroundWindow, GetMessageW, GetSystemMetrics, GetWindow, GetWindowLongPtrW, GetWindowRect, IDC_ARROW,
+    IDC_HAND, IsWindowVisible, KillTimer, LoadCursorW, MA_NOACTIVATE, MF_CHECKED, MF_SEPARATOR, MF_STRING, MSG,
     PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, SM_CYSCREEN, SW_HIDE, SWP_HIDEWINDOW,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetCursor, SetForegroundWindow, SetTimer,
     SetWindowLongPtrW, SetWindowPos, ShowWindow, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
@@ -619,7 +616,7 @@ impl AppState {
         let w = m.win_w;
         let h = m.win_h;
 
-        let should_hide = hide_for_idle || is_monitor_fullscreen(tray, self.hwnd);
+        let should_hide = hide_for_idle || pk::taskbar::is_fullscreen(tray, self.hwnd);
         let visible_now = unsafe { IsWindowVisible(self.hwnd) } != 0;
         let need_show = !should_hide && !visible_now;
         let below_tray = !should_hide && is_below_window(self.hwnd, tray);
@@ -762,57 +759,3 @@ fn is_below_window(hwnd: HWND, other: HWND) -> bool {
     false
 }
 
-fn is_shell_desktop_or_tray(hwnd: HWND) -> bool {
-    let mut buf = [0u16; 32];
-    let len = unsafe { GetClassNameW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
-    if len <= 0 {
-        return false;
-    }
-    let name = &buf[..len as usize];
-    eq_ascii(name, b"Progman")
-        || eq_ascii(name, b"WorkerW")
-        || eq_ascii(name, b"Shell_TrayWnd")
-        || eq_ascii(name, b"Shell_SecondaryTrayWnd")
-}
-
-fn eq_ascii(wide: &[u16], ascii: &[u8]) -> bool {
-    wide.len() == ascii.len() && wide.iter().zip(ascii.iter()).all(|(&w, &a)| w == a as u16)
-}
-
-fn is_monitor_fullscreen(tray: HWND, own: HWND) -> bool {
-    let fg = unsafe { GetForegroundWindow() };
-    if fg.is_null() || fg == tray || fg == own || fg == unsafe { GetShellWindow() } {
-        return false;
-    }
-    if unsafe { IsWindowVisible(fg) == 0 || IsIconic(fg) != 0 } {
-        return false;
-    }
-    let mut cloaked = 0u32;
-    if unsafe { DwmGetWindowAttribute(fg, DWMWA_CLOAKED as u32, &mut cloaked as *mut u32 as *mut c_void, 4) } >= 0
-        && cloaked != 0
-    {
-        return false;
-    }
-    if is_shell_desktop_or_tray(fg) {
-        return false;
-    }
-    let mut fg_rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-    if unsafe { GetWindowRect(fg, &mut fg_rc) } == 0 {
-        return false;
-    }
-    let mon = unsafe { MonitorFromWindow(tray, MONITOR_DEFAULTTONEAREST) };
-    if mon.is_null() {
-        return false;
-    }
-    let mut mi = MONITORINFO {
-        cbSize: core::mem::size_of::<MONITORINFO>() as u32,
-        ..unsafe { core::mem::zeroed() }
-    };
-    if unsafe { GetMonitorInfoW(mon, &mut mi) } == 0 {
-        return false;
-    }
-    fg_rc.left <= mi.rcMonitor.left
-        && fg_rc.top <= mi.rcMonitor.top
-        && fg_rc.right >= mi.rcMonitor.right
-        && fg_rc.bottom >= mi.rcMonitor.bottom
-}
