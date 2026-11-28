@@ -130,6 +130,8 @@ palette! {
     app_sel = "appSel",
     app_none = "appNone",
     app_deny = "appDeny",
+    /// NowPlaying's `LIVE`, on the glass where live media's length would be.
+    live = "live",
 }
 
 /// Parses a theme file: one flat JSON object whose values are all colour strings, with every key

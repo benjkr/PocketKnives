@@ -47,5 +47,6 @@
   "coverEdge": "#ffffff2e",
   "appSel": "#e6eaf0",
   "appNone": "#9aa3b5",
-  "appDeny": "#ff7a4d"
+  "appDeny": "#ff7a4d",
+  "live": "#ff4b3e"
 }

@@ -116,6 +116,7 @@ Pulse tells a running NowPlaying when its settings change.
 | `keyLegend` | The legend on a key |
 | `coverMask`, `coverGlare`, `coverEdge` | The list window's cover glass: the black printed on its back, the reflection across it, its lit top edge |
 | `appSel`, `appNone`, `appDeny` | The colour screen: a selected row's lit cell, the icon of a program with none, the padlock of one that couldn't be ended |
+| `live` | NowPlaying's `LIVE` for live media (Pulse doesn't use it) |
 
 ## Readings
 

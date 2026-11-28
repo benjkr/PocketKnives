@@ -231,6 +231,8 @@ pub const GHOST: u8 = 5;
 /// The network graph's download: its outer row, and the area between it and the axis.
 pub const DOWN: u8 = 6;
 pub const DOWN_FILL: u8 = 7;
+/// NowPlaying's `LIVE`, in the theme's `live` colour.
+pub const LIVE: u8 = 8;
 
 pub struct Bitmap {
     pub w: usize,

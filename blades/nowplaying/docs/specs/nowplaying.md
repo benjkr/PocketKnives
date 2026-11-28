@@ -31,7 +31,7 @@ BGRA layered window (`UpdateLayeredWindow`):
   - the bottom row: the 5-band meter (bars over a filled body, a dot each when paused, none with
     the meter off), the elapsed time and the length in seven segments (`888:88`, minutes up to 999,
     unused cells unlit; for live media, which has none, the elapsed cells unlit and `LIVE` in the pixel
-    font at twice the dot size in the length's place), and between them the timeline as Pulse's
+    font at twice the dot size, in the theme's `live` red, in the length's place), and between them the timeline as Pulse's
     list share bar: three rows of bar to the position over a dotted fourth row.
   - Play and pause annunciators under the keys, one lit.
 - **The keys**: previous, play-pause and next as Pulse's keys (`13 x 8`, the theme's key colours,

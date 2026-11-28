@@ -493,8 +493,12 @@ fn lcd_content(pen: &mut Pen, f: &Frame, names: &Names) {
     if dur > 0.0 {
         pen.readout(&readout(&clock(dur)), OX + tot as f32, OY + SEG_ROW);
     } else {
-        // live media has no length: LIVE in its place, right-aligned, as tall as the digits
-        let live = pixfont::text(LIVE);
+        // live media has no length: LIVE in its place, right-aligned, as tall as the digits, in
+        // the theme's red
+        let mut live = pixfont::text(LIVE);
+        for v in live.a.iter_mut().filter(|v| **v != 0) {
+            *v = lcd::LIVE;
+        }
         let right = tot + readout("").w as i32;
         pen.bitmap(&live, OX + (right - 2 * live.w as i32) as f32, OY + SEG_ROW - 1.0, 2);
     }

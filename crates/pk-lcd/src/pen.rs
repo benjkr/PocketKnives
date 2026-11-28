@@ -142,6 +142,7 @@ impl Pen<'_> {
                     lcd::GHOST => pal.ink_ghost,
                     lcd::DOWN => pal.net_down,
                     lcd::DOWN_FILL => pal.net_down_fill,
+                    lcd::LIVE => pal.live,
                     _ => continue,
                 };
                 self.c.rect(ox + bx as i32 * s, oy + by as i32 * s, s, s, col);
