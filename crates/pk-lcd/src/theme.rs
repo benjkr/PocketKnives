@@ -1,9 +1,16 @@
 //! Themes: a theme is a flat JSON object of colours and nothing else. Every theme has every key;
 //! the drawing code never knows a theme's name. Built-ins are the files in `themes/`, embedded at
 //! build time (build.rs); more can be dropped into the user's themes folder.
+//!
+//! Pulse owns the theme setting (`theme=` in its settings file); every blade drawn in this look
+//! follows it ([`current`]), so the taskbar blades always match.
+//!
+//! Pulse owns the theme setting (its `settings.ini`, `theme=`); every blade drawn in this look
+//! follows it ([`current`]), so the taskbar blades always match.
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use windows_sys::Win32::UI::Shell::FOLDERID_RoamingAppData;
 
 include!(concat!(env!("OUT_DIR"), "/themes.rs"));
 
@@ -123,6 +130,8 @@ palette! {
     app_sel = "appSel",
     app_none = "appNone",
     app_deny = "appDeny",
+    /// NowPlaying's `LIVE`, on the glass where live media's length would be.
+    live = "live",
 }
 
 /// Parses a theme file: one flat JSON object whose values are all colour strings, with every key
@@ -135,11 +144,52 @@ pub fn parse(text: &str) -> Result<Palette, String> {
     Palette::from_pairs(&pairs)
 }
 
+/// The theme a new install starts with.
+pub const DEFAULT: &str = "ivory";
+/// The theme's key in Pulse's settings file.
+pub const SETTING: &str = "theme";
+
+/// Pulse's settings folder: `%APPDATA%\Pulse`, or the exe's folder in preview mode (the blades sit
+/// side by side there, so a preview NowPlaying follows a preview Pulse).
+pub fn pulse_dir() -> String {
+    if pk::env::settings_preview() {
+        return pk::env::exe_dir();
+    }
+    let appdata = pk::env::known_folder(&FOLDERID_RoamingAppData).unwrap_or_else(pk::env::exe_dir);
+    format!("{appdata}\\Pulse")
+}
+
+/// Pulse's settings file.
+pub fn pulse_settings_path() -> String {
+    if pk::env::settings_preview() {
+        return format!("{}\\pulse-preview.ini", pk::env::exe_dir());
+    }
+    format!("{}\\settings.ini", pulse_dir())
+}
+
+/// The folder the user's own theme files go in.
+fn themes_dir() -> String {
+    format!("{}\\themes", pulse_dir())
+}
+
+/// The name of the theme Pulse is set to, or [`DEFAULT`].
+pub fn current_name() -> String {
+    let text = pk::fs::read_file(&pulse_settings_path()).and_then(|b| String::from_utf8(b).ok()).unwrap_or_default();
+    text.lines()
+        .filter_map(|l| l.trim().split_once('='))
+        .find(|(k, _)| k.trim() == SETTING)
+        .map(|(_, v)| String::from(v.trim()))
+        .unwrap_or_else(|| String::from(DEFAULT))
+}
+
+/// The theme Pulse is set to; the default theme when that one won't load.
+pub fn current() -> Palette {
+    load(&current_name()).or_else(|_| load(DEFAULT)).expect("the default theme is built in")
+}
+
 /// The theme called `name`: a file in the user's themes folder first, then a built-in.
 pub fn load(name: &str) -> Result<Palette, String> {
-    if let Some(dir) = crate::settings::themes_dir()
-        && let Some(bytes) = crate::settings::read_file(&format!("{dir}\\{name}.json"))
-    {
+    if let Some(bytes) = pk::fs::read_file(&format!("{}\\{name}.json", themes_dir())) {
         let text = core::str::from_utf8(&bytes).map_err(|_| format!("{name}.json is not UTF-8"))?;
         return parse(text).map_err(|e| format!("{name}.json: {e}"));
     }
@@ -149,9 +199,7 @@ pub fn load(name: &str) -> Result<Palette, String> {
 /// Every theme's name: the built-ins and the user's files, sorted, without repeats.
 pub fn names() -> Vec<String> {
     let mut v: Vec<String> = BUILT_IN.iter().map(|t| String::from(t.0)).collect();
-    if let Some(dir) = crate::settings::themes_dir() {
-        v.extend(crate::settings::list_files(&dir, ".json"));
-    }
+    v.extend(pk::fs::list_files(&themes_dir(), ".json"));
     v.sort();
     v.dedup();
     v

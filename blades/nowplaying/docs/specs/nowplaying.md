@@ -4,30 +4,44 @@ What it does now. Keep it current in the same change, and lean.
 
 ## Look and layout
 
-- **C1 Pure Clear**, `344 × 40` DIP content layout rendered with Direct2D + DirectWrite + WIC into
-  a premultiplied 32-bit BGRA layered window (`UpdateLayeredWindow`, grayscale text AA).
-- **Docking**: always at the left end of the main taskbar. The layered window sits flush against
-  the taskbar's left, top, and bottom edges (full taskbar height, width `equal_pad + 344` DIPs),
-  while the `344 × 40` content layout inside keeps equal left, top, and bottom padding
-  (`equal_pad = (tb_h - 40) / 2`, 4 px on a standard 48 px taskbar).
-- **Hover plate**: native Windows 11 Fluent tile (`CornerRadius = 4`, lifted translucent fill,
-  top-lit vertical gradient elevation border, `85 ms` ease-out in, `167 ms` ease-out out) filling
-  the full taskbar-flush hover area with no taskbar padding. A `1/255` alpha floor keeps the whole
-  area hit-testable at rest while remaining visually clear.
-- **Cover**: `40 × 40` flush on the left (`CornerRadius = 4`, WIC Fant scaling at native DPI, 1 px
-  subtle rim). Dominant saturated color is extracted from the cover (or, without one, the app
-  icon) for the hover scrub accent.
-- **Row 1**: the playing app's own icon from the shell (`src/app.rs`: the session's
-  AppUserModelID in `shell:AppsFolder`, else the running process whose exe has that name, as for
-  Spotify's `Spotify.exe`; a neutral play glyph when neither has one), `Title · Artist` with ellipsis trimming, **white M2 5-pill
-  center-expanding frequency meter** (dark ink on Light taskbar, collapses to 5 soft dots when
-  paused), and `Prev / Play-Pause / Next` buttons with animated hover plates. Hovering the icon or
-  the drawn text underlines the text like a link, and a click opens the playing app (see below).
-- **Row 2**: **P1 Spotify hover-reveal progress bar** — fixed `4 px` track centered in a `14 px`
-  hit target (zero vertical jump), white fill at rest transitioning to album accent on hover/drag,
-  cursor ghost seek fill, `10 px` smooth fade/scale knob, and tabular `cur / dur` with live hover
-  timestamp preview. The time column reserves the measured width of the track's longest bold
-  timestamp so multi-digit times never clip and the bar never jumps while hovering or scrubbing.
+The approved design "Counter, three rows" in Pulse's look (`src/render.rs` holds its geometry; one
+design pixel = one CSS pixel of the mock), drawn by `pk_lcd`'s rasterizer into a premultiplied
+BGRA layered window (`UpdateLayeredWindow`):
+
+- **Size and place**: `322 x 43` design pixels, `k` whole device pixels each (Pulse's scale: 100%
+  and 125% 1, 150% to 225% 2, 250% 3), at the main taskbar's left end with its rows centred as
+  Pulse's bar's are, so Pulse's bar lines up right after it. The strip's clear pixels have an
+  alpha of 1/255, so all of it takes clicks.
+- **Colours**: the theme Pulse is set to (`pk_lcd::theme`: Pulse's `theme` setting, a user theme
+  file or a built-in), read at start and again on the reload message, which Pulse sends when its
+  settings change. Without Pulse, the default theme.
+- **One cover glass in a ring** over two displays, with black printed on its back round the LCD's
+  opening and the colour screen, the reflection of Pulse's lists at rest and a lit top edge. Its
+  top right corner is cut away for the keys.
+- **The colour screen**: the album cover, `31 x 31` picture pixels (WIC, Fant) one design pixel
+  each; the playing app's own icon (`src/app.rs`: the session's AppUserModelID in
+  `shell:AppsFolder`, else the running exe of that name, as for Spotify's `Spotify.exe`) cut down
+  to `8 x 8` as a badge in its bottom right corner on the screen's black. No cover: the screen
+  stays black.
+- **The LCD**, top to bottom:
+  - the title: in the 3x5 pixel font's capitals at twice the dot size, cut with `~`; a title with
+    a character the font lacks is drawn in MS Gothic's 11 px bitmap glyphs instead (GDI, with
+    Windows' font linking), cut with two dots;
+  - the artist on its own row, the same way at the font's own size (10 px glyphs);
+  - the bottom row: the 5-band meter (bars over a filled body, a dot each when paused, none with
+    the meter off), the elapsed time and the length in seven segments (`888:88`, minutes up to 999,
+    unused cells unlit; for live media, which has none, the elapsed cells unlit and `LIVE` in the pixel
+    font at twice the dot size, in the theme's `live` red, in the length's place), and between them the timeline as Pulse's
+    list share bar: three rows of bar to the position over a dotted fourth row.
+  - Play and pause annunciators under the keys, one lit.
+- **The keys**: previous, play-pause and next as Pulse's keys (`13 x 8`, the theme's key colours,
+  fixed legends) in the notch; a pressed key's cap drops a pixel over its wall. Each takes clicks
+  in a `16 x 16` area.
+- **Hover**: on the timeline, a ghost bar from the position to the pointer and a two-dot cursor,
+  the elapsed readout showing the pointer's time; on the cover or the title, a dotted underline
+  under the title, and a click opens the playing app (see below).
+- Only the meter animates: a frame is the cached glass and cover, the LCD, then the cached
+  reflection and keys.
 
 ## Media and audio
 
@@ -49,7 +63,7 @@ What it does now. Keep it current in the same change, and lean.
   it (such as after a fullscreen window or SnipSnap overlay closes).
 - `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` and `WM_MOUSEACTIVATE -> MA_NOACTIVATE` on left-clicks so
   clicking controls or scrubbing never steals focus.
-- **Open the app**: clicking the icon or title (press and release on it) brings the playing
+- **Open the app**: clicking the cover or the title (press and release on it) brings the playing
   app's window to the front, restoring it if minimized (`src/app.rs`). The app's exe is the
   Apps-folder entry's link target (Chrome, Edge) or the running exe of that name (Spotify); its
   window is the visible, unowned, titled top-level window of a process running that exe whose
@@ -70,7 +84,11 @@ What it does now. Keep it current in the same change, and lean.
   window class. Reload message: `PocketKnives.NowPlaying.Reload.v1`; exit message:
   `PocketKnives.NowPlaying.Exit.v1`.
 - Settings live in `%APPDATA%\NowPlaying\settings.ini` (or `nowplaying-preview.ini` beside the exe
-  when `POCKETKNIVES_SETTINGS_PREVIEW=1`): `visualizer` (`1` | `0`).
+  when `POCKETKNIVES_SETTINGS_PREVIEW=1`): `visualizer` (`1` | `0`). The theme is Pulse's setting.
+- `--preview-render PATH` draws the strip over a slice of dark taskbar with a sample track:
+  `--theme NAME` (default Pulse's), `--scale 1-4` (default 2), `--sample latin|jp|jp2|long|live`,
+  `--paused`, `--scrub 0..1`, `--press prev|play|next`, `--hover-app`, `--no-meter`,
+  `--cover FILE` (an image for the cover).
 - Sign-in autostart uses `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\NowPlaying` via
   `--autostart on|off|status`.
 - Exit codes: `0` ok, `1` no active media (`--status`), `2` invalid arguments or error.

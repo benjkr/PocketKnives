@@ -27,6 +27,7 @@ dependencies = [
  "libm",
  "pk",
  "pk-build",
+ "pk-lcd",
  "pk-windows",
  "windows-core",
  "windows-numerics",
@@ -43,6 +44,15 @@ dependencies = [
 [[package]]
 name = "pk-build"
 version = "0.1.0"
+
+[[package]]
+name = "pk-lcd"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "pk",
+ "windows-sys",
+]
 
 [[package]]
 name = "pk-windows"
@@ -108,6 +118,7 @@ dependencies = [
  "libm",
  "pk",
  "pk-build",
+ "pk-lcd",
  "windows-sys",
 ]
 

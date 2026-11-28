@@ -1,0 +1,20 @@
+[package]
+name = "pk-lcd"
+version = "0.1.0"
+description = "Pulse's look for taskbar blades: the software rasterizer, the colour themes, seven-segment readouts, dot-matrix bitmaps, glass and keys."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+pk.workspace = true
+libm.workspace = true
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[lints]
+workspace = true

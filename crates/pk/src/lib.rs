@@ -12,6 +12,7 @@
 //! - [`out`]: writing to stdout, a pipe or the parent's console.
 //! - [`wide`]: UTF-16 helpers. [`env`]: environment, exe path, known folders, the Settings
 //!   preview switch. [`error`]: Windows' text for an error code. [`reg`]: the registry.
+//!   [`fs`]: reading, writing and listing small files.
 //! - [`instance`]: a named mutex (one copy per session), finding a running copy's window.
 //! - [`sync`], [`thread`]: a lock and threads, for blades with a worker thread.
 //! - [`taskbar`]: whether a full-screen window covers a taskbar blade (dwmapi, only if called).
@@ -22,6 +23,7 @@ extern crate alloc;
 pub mod args;
 pub mod env;
 pub mod error;
+pub mod fs;
 pub mod heap;
 pub mod instance;
 pub mod out;

@@ -1,5 +1,5 @@
 //! Command-line options for `NowPlaying.exe`.
-use crate::render::{FrameState, Renderer};
+use crate::render::{Frame, Renderer};
 use crate::settings::{self, Settings};
 use crate::smtc::{self, MediaSnapshot};
 use crate::ipc;
@@ -21,8 +21,12 @@ const HELP: &str = "NowPlaying \u{2014} live media cover, seekable timeline and 
   NowPlaying.exe --exit                 close the running strip\r\n\
   NowPlaying.exe --settings             print settings for PocketKnives Settings\r\n\
   NowPlaying.exe --set key=value ...    update settings\r\n\
-  NowPlaying.exe --preview-render PATH  render a 2x preview PNG of the strip\r\n\
-  NowPlaying.exe --version              print version";
+  NowPlaying.exe --preview-render PATH [options]  render the strip on a taskbar to a PNG\r\n\
+  NowPlaying.exe --version              print version\r\n\
+\r\n\
+Preview options: --theme NAME (default: Pulse's), --scale 1|2|3|4 (default 2),\r\n\
+  --sample latin|jp|jp2|long|live, --paused, --scrub 0..1, --press prev|play|next, --hover-app,\r\n\
+  --no-meter, --cover FILE";
 
 pub fn run(args: &[String]) -> u32 {
     let mut out = open_console();
@@ -49,19 +53,9 @@ pub fn run(args: &[String]) -> u32 {
         "--set" => set_cmd(&mut out, &args[1..]),
         "--autostart" => autostart_cmd(&mut out, args.get(1).map_or("status", String::as_str)),
         "--preview-render" => match args.get(1) {
-            Some(path) => {
-                let flag = args.get(2).map(|a| a.to_ascii_lowercase());
-                let app_hovered = flag.as_deref() == Some("--hover-app");
-                let hovered = app_hovered || flag.as_deref() == Some("--hover");
-                if args.len() > 3 || (args.len() == 3 && !hovered) {
-                    wl!(out, "Usage: NowPlaying.exe --preview-render <path.png> [--hover | --hover-app]");
-                    2
-                } else {
-                    preview_render_cmd(&mut out, path, hovered, app_hovered)
-                }
-            }
+            Some(path) => preview_render_cmd(&mut out, path, &args[2..]),
             None => {
-                wl!(out, "Usage: NowPlaying.exe --preview-render <path.png> [--hover | --hover-app]");
+                wl!(out, "Usage: NowPlaying.exe --preview-render <path.png> [options]");
                 2
             }
         },
@@ -163,42 +157,124 @@ fn autostart_cmd(out: &mut Writer, arg: &str) -> u32 {
     }
 }
 
-fn preview_render_cmd(out: &mut Writer, path: &str, hovered: bool, app_hovered: bool) -> u32 {
+/// Draws the strip with a sample track over a slice of dark taskbar and writes it as a PNG.
+fn preview_render_cmd(out: &mut Writer, path: &str, opts: &[String]) -> u32 {
+    let mut theme: Option<String> = None;
+    let (mut k, mut sample, mut playing, mut scrub, mut pressed) = (2, "latin", true, None, None);
+    let (mut app_hover, mut meter, mut cover) = (false, true, alloc::vec::Vec::new());
+    let mut i = 0;
+    while i < opts.len() {
+        let val = opts.get(i + 1).map(String::as_str);
+        let used = match (opts[i].to_ascii_lowercase().as_str(), val) {
+            ("--theme", Some(v)) => {
+                theme = Some(String::from(v));
+                2
+            }
+            ("--scale", Some(v)) => match v.parse::<i32>() {
+                Ok(n @ 1..=4) => {
+                    k = n;
+                    2
+                }
+                _ => 0,
+            },
+            ("--sample", Some(v @ ("latin" | "jp" | "jp2" | "long" | "live"))) => {
+                sample = match v {
+                    "jp" => "jp",
+                    "jp2" => "jp2",
+                    "long" => "long",
+                    "live" => "live",
+                    _ => "latin",
+                };
+                2
+            }
+            ("--scrub", Some(v)) => match v.parse::<f32>() {
+                Ok(r) if (0.0..=1.0).contains(&r) => {
+                    scrub = Some(r);
+                    2
+                }
+                _ => 0,
+            },
+            ("--press", Some(v)) => match ["prev", "play", "next"].iter().position(|n| *n == v) {
+                Some(n) => {
+                    pressed = Some(n);
+                    2
+                }
+                None => 0,
+            },
+            ("--cover", Some(v)) => match pk::fs::read_file(v) {
+                Some(bytes) => {
+                    cover = bytes;
+                    2
+                }
+                None => 0,
+            },
+            ("--paused", _) => {
+                playing = false;
+                1
+            }
+            ("--hover-app", _) => {
+                app_hover = true;
+                1
+            }
+            ("--no-meter", _) => {
+                meter = false;
+                1
+            }
+            _ => 0,
+        };
+        if used == 0 {
+            wl!(out, "Not an option, or a bad value: {}", opts[i]);
+            return 2;
+        }
+        i += used;
+    }
+    let pal = match theme {
+        Some(name) => match pk_lcd::theme::load(&name) {
+            Ok(p) => p,
+            Err(e) => {
+                wl!(out, "Error: {e}");
+                return 2;
+            }
+        },
+        None => pk_lcd::theme::current(),
+    };
     let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-    let Some(mut renderer) = Renderer::new(192) else {
-        wl!(out, "Error: could not initialize Direct2D/WIC renderer.");
+    let Some(mut renderer) = Renderer::new(k) else {
+        wl!(out, "Error: could not start WIC.");
         return 2;
     };
-    let sample = MediaSnapshot {
+    renderer.set_palette(pal);
+    let (title, artist, dur, pos) = match sample {
+        "jp" => ("\u{591c}\u{306b}\u{99c6}\u{3051}\u{308b}", "YOASOBI", 261, 151),
+        "jp2" => ("Lemon", "\u{7c73}\u{6d25}\u{7384}\u{5e2b}", 255, 70),
+        "long" => ("Scenes from an Italian Restaurant (Live at Shea Stadium)", "Billy Joel", 245, 62),
+        "live" => ("Lofi Hip Hop Radio", "Lofi Girl", 0, 0),
+        _ => ("Midnight City", "M83", 243, 84),
+    };
+    let media = MediaSnapshot {
         active: true,
-        playing: true,
-        title: String::from("Midnight City"),
-        artist: String::from("M83"),
+        playing,
+        title: String::from(title),
+        artist: String::from(artist),
         aumid: String::from("Spotify.exe"),
         can_seek: true,
         start_100ns: 0,
-        end_100ns: 243 * 10_000_000,
-        position_100ns: 84 * 10_000_000,
+        end_100ns: dur * 10_000_000,
+        position_100ns: pos * 10_000_000,
         last_updated_ft: 0,
         art_version: 1,
-        thumbnail: alloc::vec::Vec::new(),
+        thumbnail: cover,
     };
-    let state = FrameState {
-        media: &sample,
-        light_taskbar: false,
-        show_visualizer: true,
-        bands: [0.82, 0.94, 0.42, 0.78, 0.54],
-        strip_hover_alpha: if hovered { 1.0 } else { 0.0 },
-        btn_hover_alpha: [0.0; 3],
-        app_hover: app_hovered,
-        btn_pressed: None,
-        scrub_active_alpha: 0.0,
-        scrub_hover: false,
-        scrub_dragging: false,
-        scrub_hover_ratio: 0.0,
-        drag_pos_sec: 84.0,
-    };
-    match renderer.save_preview_png(path, &state) {
+    let frame = Frame { media: &media, bands: meter.then_some([0.5, 0.86, 1.0, 0.62, 0.36]), app_hover, pressed, scrub };
+    // a slice of dark taskbar, the strip where the window puts it
+    let sw = renderer.size().0;
+    let tb = windows_sys::Win32::Foundation::RECT { left: 0, top: 0, right: sw, bottom: 48 * k };
+    let mut img = pk_lcd::raster::Canvas::new((sw + 8 * k) as usize, (48 * k) as usize);
+    img.rect(0, 0, img.w as i32, img.h as i32, pk_lcd::theme::Rgba { r: 36.0 / 255.0, g: 32.0 / 255.0, b: 38.0 / 255.0, a: 1.0 });
+    img.rect(0, 0, img.w as i32, k, pk_lcd::theme::Rgba { r: 68.0 / 255.0, g: 66.0 / 255.0, b: 69.0 / 255.0, a: 1.0 });
+    pk_lcd::raster::compose(&mut img, renderer.frame(&frame), 0, pk_lcd::bar_top(&tb, k));
+    let png = pk_lcd::raster::png(img.w, img.h, &img.rgba());
+    match pk::fs::write_file(path, &png) {
         Ok(()) => {
             wl!(out, "Wrote {path}");
             0

@@ -10,9 +10,11 @@ mod audio;
 mod cli;
 mod fft;
 mod ipc;
+mod pixfont;
 mod render;
 mod settings;
 mod smtc;
+mod text;
 mod window;
 
 pk::entry!(main);

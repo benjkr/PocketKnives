@@ -88,9 +88,10 @@ of the mock; the panels are the mocks at half again their size, on whole panel d
 
 A theme is one flat JSON object of colours (`"#rrggbb"` or `"#rrggbbaa"`), nothing else, with
 every key below and no others; a broken theme file is refused with the reason. The drawing code
-never names a theme. The built-in themes are `themes/*.json`, embedded at build time (adding a
-file adds a theme); a file in `%APPDATA%\Pulse\themes` adds a theme or replaces a built-in of
-the same name.
+never names a theme. The built-in themes are `crates/pk-lcd/themes/*.json`, embedded at build
+time (adding a file adds a theme); a file in `%APPDATA%\Pulse\themes` adds a theme or replaces a
+built-in of the same name. Pulse's `theme` setting is the suite's: NowPlaying follows it, and
+Pulse tells a running NowPlaying when its settings change.
 
 | Key | Role |
 |---|---|
@@ -115,6 +116,7 @@ the same name.
 | `keyLegend` | The legend on a key |
 | `coverMask`, `coverGlare`, `coverEdge` | The list window's cover glass: the black printed on its back, the reflection across it, its lit top edge |
 | `appSel`, `appNone`, `appDeny` | The colour screen: a selected row's lit cell, the icon of a program with none, the padlock of one that couldn't be ended |
+| `live` | NowPlaying's `LIVE` for live media (Pulse doesn't use it) |
 
 ## Readings
 

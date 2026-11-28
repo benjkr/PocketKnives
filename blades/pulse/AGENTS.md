@@ -9,11 +9,12 @@ commands here and in this blade's `docs/` are from `blades/pulse/`.
 
 ## Rules for Pulse
 
-- **The exe**: `no_std` on `crates/pk`, plain Win32 through `windows-sys`. It draws with its own
-  rasterizer (`src/raster.rs`) into the layered window's pixels: no Direct2D, no COM. No new crates
+- **The exe**: `no_std` on `crates/pk`, plain Win32 through `windows-sys`. It draws with the
+  shared rasterizer and pen (`crates/pk-lcd`) into the layered window's pixels: no Direct2D, no
+  COM. No new crates
   without the user's say.
-- **A theme is only colours**: `themes/*.json` and user theme files hold colour keys and nothing
-  else. A look that differs by theme is a colour key, never a flag, an offset or a theme's name
+- **A theme is only colours**: `crates/pk-lcd/themes/*.json` (shared with NowPlaying, which
+  follows Pulse's theme) and user theme files hold colour keys and nothing else. A look that differs by theme is a colour key, never a flag, an offset or a theme's name
   in the code. A new key goes in every theme file and in the spec's table.
 - **Nothing moves when values change**: every readout has fixed cells and every graph fixed
   columns. A change to a value's format keeps its width.

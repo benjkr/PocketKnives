@@ -4,6 +4,7 @@ resolver = "3"
 members = [
     "crates/pk",
     "crates/pk-build",
+    "crates/pk-lcd",
     "crates/pk-windows",
     "crates/pk-windows/gen",
     "blades/quicktooth/core",
@@ -22,6 +23,7 @@ members = [
 default-members = [
     "crates/pk",
     "crates/pk-build",
+    "crates/pk-lcd",
     "crates/pk-windows",
     "blades/quicktooth/core",
     "blades/quicktooth/win",
@@ -41,6 +43,7 @@ publish = false
 
 [workspace.dependencies]
 pk = { path = "crates/pk" }
+pk-lcd = { path = "crates/pk-lcd" }
 pk-windows = { path = "crates/pk-windows" }
 runner-core = { path = "runner/core" }
 quicktooth-core = { path = "blades/quicktooth/core" }

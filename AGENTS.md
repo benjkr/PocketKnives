@@ -16,15 +16,16 @@ in a blade's docs are from that blade's folder.
 |---|---|---|---|
 | SnipSnap | Copies a rectangle, a window or the screen to the clipboard from a hotkey | Rust, `no_std` on `pk`, four system DLLs | [`blades/snipsnap/AGENTS.md`](blades/snipsnap/AGENTS.md) |
 | QuickTooth | Connects or disconnects AirPods with one click on a tray icon | Rust, `no_std` on `pk`; browser simulator (WebAssembly) | [`blades/quicktooth/AGENTS.md`](blades/quicktooth/AGENTS.md) |
-| NowPlaying | Shows live media cover, seekable timeline and 5-band frequency meter in the taskbar | Rust, `no_std` on `pk`, Direct2D/SMTC/WASAPI | [`blades/nowplaying/AGENTS.md`](blades/nowplaying/AGENTS.md) |
+| NowPlaying | Shows live media cover, seekable timeline and 5-band frequency meter in the taskbar, in Pulse's look | Rust, `no_std` on `pk` and `pk-lcd`, SMTC/WASAPI | [`blades/nowplaying/AGENTS.md`](blades/nowplaying/AGENTS.md) |
 | Pulse | Shows CPU, memory, GPU, disk and network in a calculator-style strip in the taskbar | Rust, `no_std` on `pk`, software rasterizer, PDH/IP Helper | [`blades/pulse/AGENTS.md`](blades/pulse/AGENTS.md) |
 
 The blades and the runner are Rust, in one Cargo workspace (`Cargo.toml` at the root, toolchain
 pinned in `rust-toolchain.toml`), on `crates/pk`: what a `no_std` exe needs instead of Rust's std
 (entry point, heap, arguments, console, registry, single instance, threads) plus the
 full-screen check taskbar blades share, `crates/pk-windows`
-for generated COM/WinRT bindings (`cargo run -p pk-windows-gen`), and `crates/pk-build` for their
-build scripts. The runner's two settings windows share `runner/core`.
+for generated COM/WinRT bindings (`cargo run -p pk-windows-gen`), `crates/pk-build` for their
+build scripts, and `crates/pk-lcd` for Pulse's look (rasterizer, themes, seven segments, pixel
+font, glass and keys), which NowPlaying shares. The runner's two settings windows share `runner/core`.
 
 ## Rules every change follows
 

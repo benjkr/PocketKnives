@@ -7,6 +7,7 @@ use crate::metrics::Collector;
 use crate::model::Model;
 use crate::procs::{self, Kill};
 use crate::raster::Canvas;
+use pk_lcd::surface::Surface;
 use crate::settings::Settings;
 use crate::theme::{self, Palette};
 use alloc::boxed::Box;
@@ -16,12 +17,8 @@ use core::ptr::{null, null_mut};
 use pk::instance::{NamedMutex, find_window, register_message};
 use pk::w;
 use pk::wide::to_wide;
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
-use windows_sys::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetMonitorInfoW,
-    HBITMAP, HDC, HGDIOBJ, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromWindow, SelectObject,
-};
-use windows_sys::Win32::Graphics::Gdi::{AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromWindow};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
@@ -34,7 +31,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GW_HWNDPREV, GWLP_HWNDPARENT, GetCursorPos, GetMessageW, GetWindow, GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST, IDC_ARROW, KillTimer, LoadCursorW, MA_NOACTIVATE,
     MF_CHECKED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassExW, SW_HIDE,
     SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos,
-    ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WM_APP,
+    ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP,
     WM_CAPTURECHANGED, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
     WM_RBUTTONUP, WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
@@ -45,8 +42,10 @@ const BAR_CLASS: PCWSTR = w!("PocketKnives.Pulse.Bar");
 const PANEL_CLASS: PCWSTR = w!("PocketKnives.Pulse.Panel");
 const RELOAD_MSG: PCWSTR = w!("PocketKnives.Pulse.Reload.v1");
 const EXIT_MSG: PCWSTR = w!("PocketKnives.Pulse.Exit.v1");
-/// In the taskbar, the bar goes after NowPlaying's strip (`blades/nowplaying/src/ipc.rs`).
+/// In the taskbar, the bar goes after NowPlaying's strip, which draws in Pulse's theme and reads
+/// it again on its reload message (`blades/nowplaying/src/ipc.rs`).
 const NOWPLAYING_CLASS: PCWSTR = w!("PocketKnives.NowPlaying.Strip");
+const NOWPLAYING_RELOAD_MSG: PCWSTR = w!("PocketKnives.NowPlaying.Reload.v1");
 const WM_APPBAR: u32 = WM_APP + 1;
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const TIMER_TICK: usize = 1;
@@ -67,61 +66,6 @@ const PROCS_SETTLE_MS: u64 = 300;
 const TIMER_PROCS: usize = 3;
 const MENU_EXIT: usize = 1;
 const MENU_THEME: usize = 100;
-
-/// A layered window's pixels: a DIB section the canvas is copied into.
-struct Surface {
-    dc: HDC,
-    bmp: HBITMAP,
-    old: HGDIOBJ,
-    bits: *mut u8,
-    w: usize,
-    h: usize,
-}
-
-impl Surface {
-    fn new(w: usize, h: usize) -> Surface {
-        let bi = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: core::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: w as i32,
-                biHeight: -(h as i32),
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB,
-                ..unsafe { core::mem::zeroed() }
-            },
-            ..unsafe { core::mem::zeroed() }
-        };
-        let dc = unsafe { CreateCompatibleDC(null_mut()) };
-        let mut bits = null_mut();
-        let bmp = unsafe { CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &mut bits, null_mut(), 0) };
-        let old = unsafe { SelectObject(dc, bmp as HGDIOBJ) };
-        Surface { dc, bmp, old, bits: bits as *mut u8, w, h }
-    }
-
-    /// Shows `c` (the surface's size) in `hwnd` at (x, y) on the screen.
-    fn show(&self, hwnd: HWND, c: &Canvas, x: i32, y: i32) {
-        if self.bits.is_null() || c.w != self.w || c.h != self.h {
-            return;
-        }
-        unsafe { core::ptr::copy_nonoverlapping(c.px.as_ptr() as *const u8, self.bits, c.px.len() * 4) };
-        let pos = POINT { x, y };
-        let size = SIZE { cx: self.w as i32, cy: self.h as i32 };
-        let src = POINT { x: 0, y: 0 };
-        let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
-        unsafe { UpdateLayeredWindow(hwnd, null_mut(), &pos, &size, self.dc, &src, 0, &blend, ULW_ALPHA) };
-    }
-}
-
-impl Drop for Surface {
-    fn drop(&mut self) {
-        unsafe {
-            SelectObject(self.dc, self.old);
-            DeleteObject(self.bmp as HGDIOBJ);
-            DeleteDC(self.dc);
-        }
-    }
-}
 
 struct App {
     hwnd: HWND,
@@ -256,11 +200,24 @@ pub fn run() -> u32 {
     0
 }
 
-/// Tells a running bar to read its settings again.
+/// Tells a running bar to read its settings again, and NowPlaying to read the theme again.
 pub fn notify_settings_changed() {
     let h = find_window(BAR_CLASS);
     if !h.is_null() {
         unsafe { PostMessageW(h, register_message(RELOAD_MSG), 0, 0) };
+    }
+    notify_nowplaying();
+}
+
+/// Tells a running NowPlaying to read the theme again (not from a Settings preview, which never
+/// messages a running blade).
+fn notify_nowplaying() {
+    if pk::env::settings_preview() {
+        return;
+    }
+    let h = find_window(NOWPLAYING_CLASS);
+    if !h.is_null() {
+        unsafe { PostMessageW(h, register_message(NOWPLAYING_RELOAD_MSG), 0, 0) };
     }
 }
 
@@ -279,11 +236,6 @@ fn load_theme(name: &str) -> Palette {
 
 fn appbar(hwnd: HWND) -> APPBARDATA {
     APPBARDATA { cbSize: core::mem::size_of::<APPBARDATA>() as u32, hWnd: hwnd, ..unsafe { core::mem::zeroed() } }
-}
-
-/// Device pixels per design pixel at `dpi`: the nearest whole number, at least 1.
-fn scale(dpi: u32) -> i32 {
-    ((dpi as i32 * 2 + 96) / 192).max(1)
 }
 
 fn ms() -> u64 {
@@ -352,8 +304,7 @@ impl App {
         if self.tray.is_null() || unsafe { GetWindowRect(self.tray, &mut tb) } == 0 {
             return None;
         }
-        let k = scale(unsafe { GetDpiForWindow(self.tray) });
-        let (ink, rows) = bar::ink_rows();
+        let k = pk_lcd::scale(unsafe { GetDpiForWindow(self.tray) });
         let mut left = tb.left;
         let np = find_window(NOWPLAYING_CLASS);
         let mut r: RECT = unsafe { core::mem::zeroed() };
@@ -366,7 +317,7 @@ impl App {
             left = r.right;
         }
         // what's drawn centred top to bottom
-        Some((k, (left, tb.top + (tb.bottom - tb.top - rows * k).max(0) / 2 - ink * k)))
+        Some((k, (left, pk_lcd::bar_top(&tb, k))))
     }
 
     /// Hides the bar while a full-screen window covers its taskbar's monitor and lays it out
@@ -730,6 +681,7 @@ impl App {
             next.theme = names[cmd - MENU_THEME].clone();
             if next.save().is_ok() {
                 self.reload();
+                notify_nowplaying();
             }
         }
     }
