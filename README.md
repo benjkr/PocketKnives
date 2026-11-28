@@ -29,7 +29,7 @@ of about 16 seconds through Quick Settings. [Read more](blades/quicktooth/README
 ### <img src="blades/nowplaying/assets/icon.svg" width="32" height="32" alt=""> NowPlaying
 
 Shows the current media's album cover, source app icon, seekable timeline and live 5-band audio
-frequency meter docked cleanly in the Windows 11 taskbar. [Read more](blades/nowplaying/README.md)
+frequency meter in the Windows 11 taskbar, on an LCD in Pulse's look and theme. [Read more](blades/nowplaying/README.md)
 
 ### <img src="blades/pulse/assets/icon.svg" width="32" height="32" alt=""> Pulse
 

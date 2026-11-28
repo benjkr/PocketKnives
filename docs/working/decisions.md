@@ -57,5 +57,8 @@ blade's own decisions are in its `docs/working/decisions.md`.
   live, and the runner would need every blade's keys, defaults and checks. The Windows 11 app asks
   once WinUI has launched. Rejected: asking before WinUI loads (the window showed 34 ms sooner,
   its content 13 ms later) or before its control styles load (no measurable change).
+- **The taskbar blades share Pulse's look and theme**: NowPlaying is drawn in Pulse's look
+  (`crates/pk-lcd`) and follows Pulse's `theme` setting, so the two bars always match; Pulse tells
+  a running NowPlaying when it changes. Not chosen: a Theme setting of NowPlaying's own.
 - **How blades run together** beyond the runner and settings contract that exist: being decided
   ([runner design](runner-design.md)).

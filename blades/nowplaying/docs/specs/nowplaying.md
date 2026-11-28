@@ -62,7 +62,7 @@ BGRA layered window (`UpdateLayeredWindow`):
   it (such as after a fullscreen window or SnipSnap overlay closes).
 - `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` and `WM_MOUSEACTIVATE -> MA_NOACTIVATE` on left-clicks so
   clicking controls or scrubbing never steals focus.
-- **Open the app**: clicking the icon or title (press and release on it) brings the playing
+- **Open the app**: clicking the cover or the title (press and release on it) brings the playing
   app's window to the front, restoring it if minimized (`src/app.rs`). The app's exe is the
   Apps-folder entry's link target (Chrome, Edge) or the running exe of that name (Spotify); its
   window is the visible, unowned, titled top-level window of a process running that exe whose

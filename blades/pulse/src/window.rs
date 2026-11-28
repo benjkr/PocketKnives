@@ -209,8 +209,12 @@ pub fn notify_settings_changed() {
     notify_nowplaying();
 }
 
-/// Tells a running NowPlaying to read the theme again.
+/// Tells a running NowPlaying to read the theme again (not from a Settings preview, which never
+/// messages a running blade).
 fn notify_nowplaying() {
+    if pk::env::settings_preview() {
+        return;
+    }
     let h = find_window(NOWPLAYING_CLASS);
     if !h.is_null() {
         unsafe { PostMessageW(h, register_message(NOWPLAYING_RELOAD_MSG), 0, 0) };
