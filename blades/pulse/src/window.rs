@@ -141,13 +141,12 @@ struct App {
     back: Canvas,
     back_hover: Option<Option<usize>>,
     surface: Surface,
-    /// The panel as drawn (at its whole drawing scale), with its glare, and as shown.
+    /// The panel as drawn, and with its glare, as shown.
     panel_draw: Canvas,
     panel_lit: Canvas,
     /// Where the glare is, and where the pointer would take it (see `bar::panel_glare`).
     glare: (f32, f32),
     glare_to: (f32, f32),
-    panel_canvas: Canvas,
     /// The panel's part that never changes, for `panel_item` (`None` when it must be drawn again).
     panel_back: Canvas,
     panel_surface: Surface,
@@ -217,7 +216,6 @@ pub fn run() -> u32 {
         panel_lit: Canvas::new(1, 1),
         glare: (0.0, 0.0),
         glare_to: (0.0, 0.0),
-        panel_canvas: Canvas::new(1, 1),
         panel_back: Canvas::new(1, 1),
         panel_surface: Surface::new(1, 1),
         panel_item: None,
@@ -329,8 +327,8 @@ impl App {
         self.layout = Layout::new(k, &items);
         let room = if self.up { origin.1 - r.top } else { r.bottom - origin.1 - BAR_H * k } - PANEL_GAP * k;
         // the panels a step smaller where the tallest wouldn't fit beside the bar
-        while self.layout.panel_halves > 2 * k && bar::panel_h(Item::Cpu) * self.layout.panel_halves > 2 * room {
-            self.layout.panel_halves -= 1;
+        while self.layout.panel_k > 1 && bar::panel_h(Item::Cpu) * self.layout.panel_k > room {
+            self.layout.panel_k -= 1;
         }
         let (w, h) = self.layout.size();
         if self.canvas.w != w || self.canvas.h != h {
@@ -435,11 +433,11 @@ impl App {
 
     /// The panel's body on the screen, in device pixels: left, top, right, bottom.
     fn panel_rect(&self, item: Item) -> (i32, i32, i32, i32) {
-        let (k, s) = (self.layout.k, self.layout.panel_scale());
+        let (k, pk) = (self.layout.k, self.layout.panel_k);
         let left = self.origin.0 + (self.layout.panel_x(self.hover.unwrap_or(0)) * k as f32) as i32;
-        let h = (bar::panel_h(item) as f32 * s) as i32;
+        let h = bar::panel_h(item) * pk;
         let top = if self.up { self.origin.1 - PANEL_GAP * k - h } else { self.origin.1 + (BAR_H + PANEL_GAP) * k };
-        (left, top, left + (PANEL_W as f32 * s) as i32, top + h)
+        (left, top, left + PANEL_W * pk, top + h)
     }
 
     fn draw_panel(&mut self) {
@@ -447,16 +445,14 @@ impl App {
             unsafe { ShowWindow(self.panel_hwnd, SW_HIDE) };
             return;
         };
-        let (k, halve) = self.layout.panel_draw();
+        let k = self.layout.panel_k;
         if self.panel_item != Some(item) {
             let (pw, ph) = bar::panel_size(k, item);
             if self.panel_draw.w != pw || self.panel_draw.h != ph {
                 self.panel_draw = Canvas::new(pw, ph);
                 self.panel_lit = Canvas::new(pw, ph);
                 self.panel_back = Canvas::new(pw, ph);
-                let (sw, sh) = if halve { (pw.div_ceil(2), ph.div_ceil(2)) } else { (pw, ph) };
-                self.panel_canvas = Canvas::new(sw, sh);
-                self.panel_surface = Surface::new(sw, sh);
+                self.panel_surface = Surface::new(pw, ph);
             }
             bar::panel_back(&mut self.panel_back, k, &self.pal, item);
             self.panel_item = Some(item);
@@ -470,17 +466,12 @@ impl App {
 
     /// Puts the drawn panel on the screen with its glare where it is now.
     fn show_panel(&mut self, item: Item) {
-        let (k, halve) = self.layout.panel_draw();
+        let k = self.layout.panel_k;
         self.panel_lit.px.copy_from_slice(&self.panel_draw.px);
         bar::panel_glare(&mut self.panel_lit, k, &self.pal, item, self.glare);
-        if halve {
-            self.panel_lit.halve_into(&mut self.panel_canvas);
-        } else {
-            self.panel_canvas.px.copy_from_slice(&self.panel_lit.px);
-        }
         let (left, top, _, _) = self.panel_rect(item);
-        let margin = (PANEL_MARGIN as f32 * self.layout.panel_scale()) as i32;
-        self.panel_surface.show(self.panel_hwnd, &self.panel_canvas, left - margin, top - margin);
+        let margin = PANEL_MARGIN * k;
+        self.panel_surface.show(self.panel_hwnd, &self.panel_lit, left - margin, top - margin);
     }
 
     /// Eases the glare towards where the pointer would put it, and shows it when it moved.
@@ -488,11 +479,11 @@ impl App {
         let mut pt = POINT { x: 0, y: 0 };
         unsafe { GetCursorPos(&mut pt) };
         let (left, top, _, _) = self.panel_rect(item);
-        let s = self.layout.panel_scale();
+        let s = self.layout.panel_k as f32;
         let (gx, gy, gw, gh) = bar::list_glass();
         let (cx, cy) = (left as f32 + (gx + gw / 2.0) * s, top as f32 + (gy + gh / 2.0) * s);
         // the reach, in design pixels, that takes the glare to its ends
-        self.glare_to = (((pt.x as f32 - cx) / s / 133.0).clamp(-1.0, 1.0), ((pt.y as f32 - cy) / s / 167.0).clamp(-1.0, 1.0));
+        self.glare_to = (((pt.x as f32 - cx) / s / 200.0).clamp(-1.0, 1.0), ((pt.y as f32 - cy) / s / 250.0).clamp(-1.0, 1.0));
         let (dx, dy) = (self.glare_to.0 - self.glare.0, self.glare_to.1 - self.glare.1);
         if dx.abs() + dy.abs() < 0.004 {
             return;
@@ -662,7 +653,7 @@ impl App {
     /// The key under a point in the panel window (device pixels).
     fn key_at(&self, lp: LPARAM) -> Option<usize> {
         let item = self.panel_item()?;
-        let k = self.layout.panel_scale();
+        let k = self.layout.panel_k as f32;
         let (x, y) = point(lp);
         bar::key_at(item, x as f32 / k - PANEL_MARGIN as f32, y as f32 / k - PANEL_MARGIN as f32)
     }

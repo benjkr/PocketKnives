@@ -1,6 +1,7 @@
 //! The bar and its hover panel, drawn from a [`Model`] in a theme's colours. All geometry is in
-//! design pixels (the approved mock's CSS pixels); `k` device pixels make one, a whole number, so
-//! the dot matrix and the engraving stay sharp.
+//! design pixels, `k` device pixels each, a whole number, so the dot matrix and the engraving stay
+//! sharp. The bar's are the approved mock's CSS pixels; the panel has its own, two thirds of the
+//! bar's, so the panel is half again the bar's size and still drawn at a whole scale.
 use crate::lcd::{self, Bitmap, LARGE, Readout, SMALL};
 use crate::icons::{self, Icon};
 use crate::letters::Face;
@@ -23,11 +24,14 @@ const TILE_H: f32 = 39.0;
 /// The graph row: 19 pixels tall, 2 rows under the digit windows.
 const GRAPH_H: usize = 19;
 
-/// The hover panel: its size, the gap beside it, and the room round it for its shadow.
-pub const PANEL_W: i32 = 150;
-pub const PANEL_H: i32 = 95;
+/// The hover panel: its size and the room round it for its shadow, in the panel's design pixels,
+/// and the gap beside it in the bar's.
+pub const PANEL_W: i32 = 224;
+pub const PANEL_H: i32 = 142;
 pub const PANEL_GAP: i32 = 4;
-pub const PANEL_MARGIN: i32 = 24;
+pub const PANEL_MARGIN: i32 = 36;
+/// The panel's readouts: the bar's digits, half again as big.
+const PANEL_DIGITS: f32 = 1.5;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Item {
@@ -68,9 +72,9 @@ pub struct Tile {
 pub struct Layout {
     /// Device pixels per design pixel.
     pub k: i32,
-    /// The panels' scale in half device pixels a design pixel: half again the bar's, so they read
-    /// at a glance.
-    pub panel_halves: i32,
+    /// Device pixels per panel design pixel: the bar's `k`, so the panels are half again the bar's
+    /// size and read at a glance.
+    pub panel_k: i32,
     /// The bar's width in design pixels.
     pub width: f32,
     pub tiles: Vec<Tile>,
@@ -93,7 +97,7 @@ impl Layout {
             x += w;
         }
         let width = x + PAD;
-        Layout { k, panel_halves: 3 * k, width, tiles }
+        Layout { k, panel_k: k, width, tiles }
     }
 
     /// The tile under a point (design pixels from the bar's top left).
@@ -109,20 +113,9 @@ impl Layout {
         ((self.width * self.k as f32) as usize, (BAR_H * self.k) as usize)
     }
 
-    /// Device pixels per design pixel on the panels.
-    pub fn panel_scale(&self) -> f32 {
-        self.panel_halves as f32 / 2.0
-    }
-
-    /// How the panels are drawn: at a whole scale, and whether that's then halved (for a scale
-    /// of a whole and a half, so every design pixel still spans the same device pixels).
-    pub fn panel_draw(&self) -> (i32, bool) {
-        if self.panel_halves % 2 == 0 { (self.panel_halves / 2, false) } else { (self.panel_halves, true) }
-    }
-
     /// Where tile `i`'s panel goes, its left edge in design pixels from the bar's left.
     pub fn panel_x(&self, i: usize) -> f32 {
-        let w = PANEL_W as f32 * self.panel_scale() / self.k as f32;
+        let w = (PANEL_W * self.panel_k) as f32 / self.k as f32;
         (self.tiles[i].x - 1.0).clamp(4.0, (self.width - w - 4.0).max(4.0))
     }
 }
@@ -164,13 +157,13 @@ impl Pen<'_> {
             }
         }
     }
-    /// A one-colour icon, a row a byte, its top left at (x, y).
-    fn glyph(&mut self, rows: &[u8; icons::SIZE], x: f32, y: f32, col: Rgba) {
+    /// A one-colour icon, a row a number (its top bit at the left), its top left at (x, y).
+    fn glyph(&mut self, rows: &[u16; icons::SIZE], x: f32, y: f32, col: Rgba) {
         let k = self.k as i32;
         let (ox, oy) = ((x * self.k) as i32, (y * self.k) as i32);
         for (iy, &r) in rows.iter().enumerate() {
             for ix in 0..icons::SIZE {
-                if r & (0x80 >> ix) != 0 {
+                if r >> (icons::SIZE - 1 - ix) & 1 != 0 {
                     self.c.rect(ox + ix as i32 * k, oy + iy as i32 * k, k, k, col);
                 }
             }
@@ -275,9 +268,11 @@ impl Pen<'_> {
         }
     }
 
-    /// A dot-matrix bitmap's lit pixels at (x, y), `sc` design pixels per bitmap pixel.
+    /// A dot-matrix bitmap's lit pixels at (x, y) on the nearest device pixel, `sc` design pixels
+    /// per bitmap pixel.
     fn bitmap(&mut self, b: &Bitmap, x: f32, y: f32, sc: i32) {
         let pal = *self.pal;
+        let (x, y) = (libm::roundf(x * self.k) / self.k, libm::roundf(y * self.k) / self.k);
         let k = self.k as i32;
         let (ox, oy, s) = ((x * self.k) as i32, (y * self.k) as i32, sc * k);
         // drop-shadow(.5px .5px): every lit run, half a pixel down and right
@@ -337,25 +332,25 @@ impl Pen<'_> {
         self.engrave(&f.text(s).0.offset(x, y));
     }
 
-    /// A key with `legend` centred on its cap, at (x, y), `w` x `h`: its shadow on the plate, its
-    /// side wall a pixel below the cap, the cap's gradient and its lit top row. Pressed, the cap
-    /// drops over its wall; its colours stay.
+    /// A key with `legend` centred on its cap, at (x, y), `w` x `h` (the panel's design pixels):
+    /// its shadow on the plate, its side wall two pixels below the cap, the cap's gradient and its
+    /// lit top row. Pressed, the cap drops over its wall; its colours stay.
     fn key(&mut self, x: f32, y: f32, w: f32, h: f32, legend: &Path, down: bool) {
         let pal = *self.pal;
-        let y = if down { y + 1.0 } else { y };
+        let y = if down { y + KEY_WALL } else { y };
         let mut cap = Path::new();
-        cap.poly(raster::round_rect(x, y, w, h, 2.0));
+        cap.poly(raster::round_rect(x, y, w, h, 3.0));
         if down {
             self.fill(&cap.offset(0.0, 1.0), pal.key_shadow);
         } else {
-            self.fill(&cap.offset(0.0, 2.0), pal.key_shadow);
-            self.fill(&cap.offset(0.0, 1.0), pal.key_side);
+            self.fill(&cap.offset(0.0, KEY_WALL + 1.0), pal.key_shadow);
+            self.fill(&cap.offset(0.0, KEY_WALL), pal.key_side);
         }
         self.fill_grad(&cap, &[(y, pal.key_top), (y + h, pal.key_bottom)]);
         // inset 0 1px 0: the cap's top row lit, under the rest of the cap
         self.fill(&cap, pal.key_edge);
         let mut body = Path::new();
-        body.poly(raster::round_rect(x, y + 1.0, w, h - 1.0, 2.0));
+        body.poly(raster::round_rect(x, y + 1.0, w, h - 1.0, 3.0));
         self.fill_grad(&body, &[(y, pal.key_top), (y + h, pal.key_bottom)]);
         let (x0, y0, x1, y1) = path_bounds(legend);
         let (lx, ly) = (x + libm::floorf((w - (x1 - x0)) / 2.0) - x0, y + libm::floorf((h - (y1 - y0)) / 2.0) - y0);
@@ -624,7 +619,7 @@ fn strip(pen: &mut Pen, tiles: &[Tile], m: &Model) {
 
 // ---- the hover panel ----
 
-/// One thing in the panel's footer row, laid out left to right with 2px gaps.
+/// One thing in the panel's footer row, laid out left to right with [`FOOT_GAP`]s.
 enum Foot {
     Text(Bitmap),
     Bars(Bitmap),
@@ -633,11 +628,14 @@ enum Foot {
     Spacer,
 }
 
+const FOOT_GAP: f32 = 3.0;
+
 impl Foot {
+    /// Its width, whole, so what follows it starts on a whole pixel.
     fn w(&self) -> f32 {
         match self {
             Foot::Text(b) | Foot::Bars(b) => b.w as f32,
-            Foot::Seg(r) => r.w,
+            Foot::Seg(r) => libm::ceilf(r.w),
             Foot::Gap(w) => *w,
             Foot::Spacer => 0.0,
         }
@@ -654,10 +652,19 @@ fn gb(bytes: u64) -> String {
 
 fn size_rate(kbs: f64) -> Readout {
     let (text, u) = lcd::fmt3(kbs as f32);
-    lcd::readout(&text, "88.8U", &SMALL, false, lcd::KMG[u])
+    lcd::readout(&text, "88.8U", &SMALL, false, lcd::KMG[u]).scaled(PANEL_DIGITS)
 }
 
-/// The panel's height in design pixels: the screen, and for a metric with a process list, the
+/// A small readout at the panel's size.
+fn small(text: &str, tpl: &str) -> Readout {
+    lcd::readout(text, tpl, &SMALL, false, 0).scaled(PANEL_DIGITS)
+}
+
+/// The panel's graph: its top below the screen's content top. The footer's per-core bars' height.
+const GRAPH_DY: f32 = 26.0;
+const FOOT_BARS_H: usize = 11;
+
+/// The panel's height in its design pixels: the screen, and for a metric with a process list, the
 /// list's part of the body under it.
 pub fn panel_h(item: Item) -> i32 {
     PANEL_H + if has_list(item) { LIST_H } else { 0 }
@@ -678,8 +685,8 @@ pub fn panel(c: &mut Canvas, k: i32, pal: &Palette, m: &Model, item: Item, list:
 /// The screen's glass and where its content goes: (x, y, width) of the content.
 fn screen_box() -> (f32, f32, f32, f32, f32, f32, f32) {
     let (px, py) = (PANEL_MARGIN as f32, PANEL_MARGIN as f32);
-    let (gx, gy, gw, gh) = (px + 5.0, py + 5.0, PANEL_W as f32 - 10.0, PANEL_H as f32 - 10.0);
-    (gx, gy, gw, gh, gx + 4.0, gy + 4.0, gw - 8.0)
+    let (gx, gy, gw, gh) = (px + 7.0, py + 7.0, PANEL_W as f32 - 14.0, PANEL_H as f32 - 14.0);
+    (gx, gy, gw, gh, gx + 6.0, gy + 6.0, gw - 12.0)
 }
 
 /// What of `item`'s panel never changes, drawn over the whole of `c`: its shadow, the plastic and
@@ -690,11 +697,11 @@ pub fn panel_back(c: &mut Canvas, k: i32, pal: &Palette, item: Item) {
     let (px, py) = (PANEL_MARGIN as f32, PANEL_MARGIN as f32);
     let (pw, ph) = (PANEL_W as f32, panel_h(item) as f32);
 
-    // 0 6px 18px shadow
+    // 0 9px 27px shadow
     let mut sh = Path::new();
-    sh.poly(raster::round_rect(px, py + 6.0, pw, ph, 5.0));
+    sh.poly(raster::round_rect(px, py + 9.0, pw, ph, 7.5));
     let mut sm = pen.mask(&sh);
-    sm.blur((3 * k) as usize);
+    sm.blur((9 * k / 2) as usize);
     for y in 0..pen.c.h as i32 {
         for x in 0..pen.c.w as i32 {
             let a = sm.at(x, y);
@@ -704,7 +711,7 @@ pub fn panel_back(c: &mut Canvas, k: i32, pal: &Palette, item: Item) {
         }
     }
     let mut body = Path::new();
-    body.poly(raster::round_rect(px, py, pw, ph, 5.0));
+    body.poly(raster::round_rect(px, py, pw, ph, 7.5));
     pen.plate(&body, py, py + ph);
 
     if has_list(item) {
@@ -718,18 +725,18 @@ pub fn panel_back(c: &mut Canvas, k: i32, pal: &Palette, item: Item) {
         p.poly(raster::round_rect(x, y, w, h, r));
         p
     };
-    pen.fill(&rr(gx, gy + 2.5, gw, gh, 2.0), pal.panel_ring_lip);
-    pen.fill(&rr(gx - 2.0, gy - 2.0, gw + 4.0, gh + 4.0, 4.0), pal.panel_ring);
-    let gls = rr(gx, gy, gw, gh, 2.0);
+    pen.fill(&rr(gx, gy + 4.0, gw, gh, 3.0), pal.panel_ring_lip);
+    pen.fill(&rr(gx - 3.0, gy - 3.0, gw + 6.0, gh + 6.0, 6.0), pal.panel_ring);
+    let gls = rr(gx, gy, gw, gh, 3.0);
     pen.fill_grad(&gls, &[(gy, pal.glass_top), (gy + gh, pal.glass_bottom)]);
     pen.glass_detail(&gls);
     let net = item == Item::Net;
-    pen.grid(cx, cy + 17.0, 66, 20, 2);
+    pen.grid(cx, cy + GRAPH_DY, 66, 20, 3);
 
     // the axis labels
     let (a0, a1, a2) = (lcd::text("60S", false, 0), lcd::text(if net { "1M/S" } else { "70%" }, false, 0), lcd::text("NOW", false, 0));
     let free = cw - (a0.w + a1.w + a2.w) as f32;
-    let ay = cy + 59.0;
+    let ay = cy + 89.0;
     pen.bitmap(&a0, cx, ay, 1);
     pen.bitmap(&a1, cx + a0.w as f32 + libm::floorf(free / 2.0), ay, 1);
     pen.bitmap(&a2, cx + cw - a2.w as f32, ay, 1);
@@ -743,18 +750,18 @@ pub fn panel_front(c: &mut Canvas, k: i32, pal: &Palette, m: &Model, item: Item,
     let (_, _, _, _, cx, cy, cw) = screen_box();
     let net = item == Item::Net;
     let val = value(m, item);
-    // headline: the name, scaled 2x, and the value
+    // headline: the name, scaled 2x, and the value, on the same baseline
     let name = lcd::text(item.name(), !net && val > HOT, 0);
-    pen.bitmap(&name, cx, cy + 4.0, 2);
+    pen.bitmap(&name, cx, cy + 7.0, 2);
     if net {
         let b = lcd::text("LOG", false, 0);
-        pen.bitmap(&b, cx + cw - b.w as f32, cy + 9.0, 1);
+        pen.bitmap(&b, cx + cw - b.w as f32, cy + 14.0, 1);
     } else {
-        let r = lcd::readout(&pct_text(val), "888%", &LARGE, false, 0);
-        pen.readout(&r, cx + cw - r.w, cy);
+        let r = lcd::readout(&pct_text(val), "888%", &LARGE, false, 0).scaled(PANEL_DIGITS);
+        pen.readout(&r, cx + cw - libm::ceilf(r.w), cy);
     }
 
-    // the last minute, 2x, with axes
+    // the last minute, 3x, with axes
     let mut b = Bitmap::new(66, 20);
     match item {
         Item::Net => lcd::net(&mut b, &m.up, &m.dn, 60, 1, 3, 9, 9),
@@ -775,33 +782,33 @@ pub fn panel_front(c: &mut Canvas, k: i32, pal: &Palette, m: &Model, item: Item,
             }
         }
     }
-    pen.bitmap(&b, cx, cy + 17.0, 2);
+    pen.bitmap(&b, cx, cy + GRAPH_DY, 3);
 
     // the footer
     let s = &m.last;
     let foot: Vec<Foot> = match item {
         Item::Cpu => {
             let vals = lcd::core_bars(&m.cores, 24);
-            let pitch = if vals.len() <= 8 { 4 } else { 3 };
-            let mut cb = Bitmap::new((vals.len() * pitch).saturating_sub(1).max(1), 7);
-            lcd::bars(&mut cb, &vals, pitch as i32 - 1, pitch as i32, 0, 7, vals.len());
+            let pitch = if vals.len() <= 8 { 6 } else { 5 };
+            let mut cb = Bitmap::new((vals.len() * pitch).saturating_sub(1).max(1), FOOT_BARS_H);
+            lcd::bars(&mut cb, &vals, pitch as i32 - 1, pitch as i32, 0, FOOT_BARS_H as i32, vals.len());
             let ghz = if s.cpu_mhz > 0.0 { lcd::fixed1(s.cpu_mhz / 1000.0) } else { String::new() };
-            vec![Foot::Bars(cb), Foot::Spacer, Foot::Seg(lcd::readout(&ghz, "8.8", &SMALL, false, 0)), Foot::Text(lcd::text("GHZ", false, 0))]
+            vec![Foot::Bars(cb), Foot::Spacer, Foot::Seg(small(&ghz, "8.8")), Foot::Text(lcd::text("GHZ", false, 0))]
         }
         Item::Mem => vec![
             Foot::Text(lcd::text("USED", false, 0)),
             Foot::Spacer,
-            Foot::Seg(lcd::readout(&gb(s.mem_used), "88.8", &SMALL, false, 0)),
+            Foot::Seg(small(&gb(s.mem_used), "88.8")),
             Foot::Text(lcd::text(&format!("/{}GB", libm::round(s.mem_total as f64 / GB) as u32), false, 0)),
         ],
         Item::Gpu => {
             let mut f = vec![Foot::Text(lcd::text("MEM", false, 0))];
             if s.gpu_mem_total > 0 {
                 let tpl = if s.gpu_mem_total as f64 >= 9.95 * GB { "88.8" } else { "8.8" };
-                f.push(Foot::Seg(lcd::readout(&gb(s.gpu_mem_used), tpl, &SMALL, false, 0)));
+                f.push(Foot::Seg(small(&gb(s.gpu_mem_used), tpl)));
                 f.push(Foot::Text(lcd::text(&format!("/{}GB", libm::round(s.gpu_mem_total as f64 / GB) as u32), false, 0)));
             } else {
-                f.push(Foot::Seg(lcd::readout("", "8.8", &SMALL, false, 0)));
+                f.push(Foot::Seg(small("", "8.8")));
             }
             f.push(Foot::Spacer);
             f
@@ -818,25 +825,26 @@ pub fn panel_front(c: &mut Canvas, k: i32, pal: &Palette, m: &Model, item: Item,
         _ => vec![
             Foot::Text(lcd::text("NOW", false, 0)),
             Foot::Spacer,
-            Foot::Seg(lcd::rate(true, m.up.now())),
+            Foot::Seg(lcd::rate(true, m.up.now()).scaled(PANEL_DIGITS)),
             Foot::Text(lcd::text("/S", false, 0)),
-            Foot::Gap(4.0),
-            Foot::Seg(lcd::rate(false, m.dn.now())),
+            Foot::Gap(6.0),
+            Foot::Seg(lcd::rate(false, m.dn.now()).scaled(PANEL_DIGITS)),
             Foot::Text(lcd::text("/S", false, 0)),
         ],
     };
-    let fixed: f32 = foot.iter().map(Foot::w).sum::<f32>() + 2.0 * (foot.len() as f32 - 1.0);
+    let fixed: f32 = foot.iter().map(Foot::w).sum::<f32>() + FOOT_GAP * (foot.len() as f32 - 1.0);
     let spacers = foot.iter().filter(|f| matches!(f, Foot::Spacer)).count().max(1) as f32;
     let sp = libm::floorf(((cw - fixed) / spacers).max(0.0));
-    let (mut x, fy) = (cx, cy + 68.0);
+    // text and bars end a pixel above the readouts' foot
+    let (mut x, fy) = (cx, cy + 102.0);
     for f in &foot {
         match f {
-            Foot::Text(b) => pen.bitmap(b, x, fy + 3.0, 1),
+            Foot::Text(b) => pen.bitmap(b, x, fy + 5.0, 1),
             Foot::Bars(b) => pen.bitmap(b, x, fy + 1.0, 1),
             Foot::Seg(r) => pen.readout(r, x, fy),
             _ => {}
         }
-        x += if matches!(f, Foot::Spacer) { sp } else { f.w() } + 2.0;
+        x += if matches!(f, Foot::Spacer) { sp } else { f.w() } + FOOT_GAP;
     }
     if has_list(item) {
         list_front(&mut pen, px, py, m, item, list);
@@ -853,7 +861,7 @@ pub fn panel_front(c: &mut Canvas, k: i32, pal: &Palette, m: &Model, item: Item,
 pub const LIST_ROWS: usize = 10;
 const APP_ROWS: usize = 7;
 /// The list's part of the body under the screen: the parting line, each window under its heading.
-const LIST_H: i32 = 162;
+const LIST_H: i32 = 236;
 /// A window of the list: its engraved heading, its glass's top (from the panel's top left), its
 /// first row and how many.
 struct Window {
@@ -863,38 +871,45 @@ struct Window {
     rows: usize,
 }
 const WINDOWS: [Window; 2] = [
-    Window { heading: "TOP PROCESSES", y: 114.0, first: 0, rows: APP_ROWS },
-    Window { heading: "TOP SERVICES", y: 114.0 + glass_h(APP_ROWS) + WINDOW_GAP + HEADING_UP, first: APP_ROWS, rows: LIST_ROWS - APP_ROWS },
+    Window { heading: "TOP PROCESSES", y: 171.0, first: 0, rows: APP_ROWS },
+    Window { heading: "TOP SERVICES", y: 171.0 + glass_h(APP_ROWS) + WINDOW_GAP + HEADING_UP, first: APP_ROWS, rows: LIST_ROWS - APP_ROWS },
 ];
 /// A heading's top above its window's glass, and the plastic between a window and the next heading.
-const HEADING_UP: f32 = 11.0;
-const WINDOW_GAP: f32 = 7.0;
+const HEADING_UP: f32 = 17.0;
+const WINDOW_GAP: f32 = 10.0;
 /// The windows' glass: left edge and width.
-const LW_X: f32 = 15.0;
-const LW_W: f32 = 113.0;
+const LW_X: f32 = 23.0;
+const LW_W: f32 = 169.0;
 /// The LCD's bitmap: its width and its inset on the glass.
-const LB_W: usize = 109;
-const LB_IN: f32 = 2.0;
-const ROW_PITCH: i32 = 11;
+const LB_W: usize = 163;
+const LB_IN: f32 = 3.0;
+const ROW_PITCH: i32 = 16;
 /// The black printed on the glass's back: its width at the left, over the colour screen, and
 /// round the rest of the edge.
-const MASK_W: f32 = 16.0;
-const MASK_EDGE: f32 = 2.0;
+const MASK_W: f32 = 24.0;
+const MASK_EDGE: f32 = 3.0;
 /// A row's icon from the glass's left edge and from its row's top.
-const ICON_X: f32 = 4.0;
+const ICON_X: f32 = 6.0;
 const ICON_DY: f32 = 2.0;
-/// The keys: left edge, top from its row's top, size.
-const KEY_X: f32 = 134.0;
+/// The engraved ticks before the keys: left edge and width.
+const TICK_X: f32 = 195.0;
+const TICK_W: f32 = 4.0;
+/// The keys: left edge, top from its row's top, size, and the side wall under the cap (how far
+/// a press takes it).
+const KEY_X: f32 = 200.0;
 const KEY_DY: f32 = 2.0;
-const KEY_W: f32 = 11.0;
-const KEY_H: f32 = 7.0;
+const KEY_W: f32 = 16.0;
+const KEY_H: f32 = 10.0;
+const KEY_WALL: f32 = 2.0;
 /// Bitmap columns: a name's and its characters, the bar's left and (for a one-letter unit) width,
 /// the value's right edge.
-const NAME_X: i32 = 16;
+const NAME_X: i32 = 24;
 const NAME_CHARS: usize = 9;
-const BAR_X: i32 = 57;
-const BAR_W: i32 = 27;
-const VAL_R: i32 = 107;
+const BAR_X: i32 = 86;
+const BAR_W: i32 = 40;
+const VAL_R: i32 = 160;
+/// A row's text: its top from the row's top.
+const TEXT_DY: i32 = 4;
 
 /// A window's glass height for `rows` rows.
 const fn glass_h(rows: usize) -> f32 {
@@ -937,7 +952,7 @@ pub struct ListView {
 /// The key at a point in the panel (design pixels from the panel's top left): the row's whole
 /// height across the key and the tick before it.
 pub fn key_at(item: Item, x: f32, y: f32) -> Option<usize> {
-    if !has_list(item) || !(KEY_X - 4.0..KEY_X + KEY_W + 1.0).contains(&x) {
+    if !has_list(item) || !(TICK_X..KEY_X + KEY_W + 2.0).contains(&x) {
         return None;
     }
     (0..LIST_ROWS).find(|&i| (row_top(i) + 1.0..row_top(i) + 1.0 + ROW_PITCH as f32).contains(&y))
@@ -1004,21 +1019,16 @@ fn proc_text(v: f64, item: Item) -> (String, &'static str) {
     }
 }
 
-/// A name in capitals cut to `n` characters (a `~` for the rest), and to the field's width.
+/// A name in capitals cut to `n` characters (a `~` for the rest).
 fn fit_name(name: &str, n: usize) -> String {
     let up: String = name.chars().map(|c| if c.is_ascii() { c.to_ascii_uppercase() } else { '?' }).collect();
-    let mut s = if up.len() > n {
+    if up.len() > n {
         let mut t = String::from(&up[..n - 1]);
         t.push('~');
         t
     } else {
         up
-    };
-    while lcd::text_w(&s) > n * 4 + 2 && s.len() > 2 {
-        s.truncate(s.len() - 2);
-        s.push('~');
     }
-    s
 }
 
 fn text_at(b: &mut Bitmap, s: &str, x: i32, y: i32, v: u8) {
@@ -1052,7 +1062,7 @@ fn list_bitmap(m: &Model, item: Item, v: &ListView, w: &Window) -> Bitmap {
     let (whole, bar_w) = (whole(m, item), bar_w(item));
     for i in w.first..w.first + w.rows {
         let t = (i - w.first) as i32 * ROW_PITCH;
-        let y = t + 3;
+        let y = t + TEXT_DY;
         let Some(p) = row_proc(m, &v.rows, i) else { continue };
         let val = proc_value(p, item);
         let share = if whole > 0.0 { (val / whole).clamp(0.0, 1.0) } else { 0.0 };
@@ -1062,13 +1072,15 @@ fn list_bitmap(m: &Model, item: Item, v: &ListView, w: &Window) -> Bitmap {
         if v.denied == Some(i) {
             text_right(&mut b, "ACCESS DENIED", VAL_R, y, lcd::LIT);
         } else {
-            // three rows of bar over a dotted track, its length the share on a square-root scale
+            // the text's middle rows of bar over a dotted track on its last, the bar's length the
+            // share on a square-root scale
+            let track = lcd::GLYPH_H as i32 - 1;
             for x in (0..bar_w).step_by(2) {
-                b.ps(BAR_X + x, y + 4, lcd::DIVIDER);
+                b.ps(BAR_X + x, y + track, lcd::DIVIDER);
             }
             let len = (libm::round(libm::sqrt(share) * bar_w as f64) as i32).clamp(1, bar_w);
             for x in BAR_X..BAR_X + len {
-                for r in 1..=3 {
+                for r in 1..track {
                     b.ps(x, y + r, if hot { lcd::HOT_PX } else if r == 1 { lcd::LIT } else { lcd::FILL });
                 }
             }
@@ -1078,7 +1090,7 @@ fn list_bitmap(m: &Model, item: Item, v: &ListView, w: &Window) -> Bitmap {
             text_right(&mut b, &num, ux - 1, y, lcd::LIT);
         }
         if v.sel == Some(i) {
-            invert(&mut b, NAME_X - 1, VAL_R + 2, t + 1, t + ROW_PITCH - 2);
+            invert(&mut b, NAME_X - 2, VAL_R + 3, t + 1, t + ROW_PITCH - 2);
         }
     }
     b
@@ -1091,11 +1103,11 @@ fn list_back(pen: &mut Pen, px: f32, py: f32) {
     let pal = *pen.pal;
     let line = |y: f32| {
         let mut p = Path::new();
-        p.poly(raster::rect_path(px + 2.0, py + y, PANEL_W as f32 - 4.0, 1.0));
+        p.poly(raster::rect_path(px + 3.0, py + y, PANEL_W as f32 - 6.0, 1.0));
         p
     };
-    pen.fill(&line(96.0), pal.plate_edge_bottom);
-    pen.fill(&line(97.0), pal.plate_edge_top);
+    pen.fill(&line(PANEL_H as f32 + 2.0), pal.plate_edge_bottom);
+    pen.fill(&line(PANEL_H as f32 + 3.0), pal.plate_edge_top);
     let f = Face::new();
     let rr = |x: f32, y: f32, w: f32, h: f32, r: f32| {
         let mut p = Path::new();
@@ -1103,16 +1115,17 @@ fn list_back(pen: &mut Pen, px: f32, py: f32) {
         p
     };
     for w in &WINDOWS {
-        pen.letter(&f, w.heading, px + 5.0, py + w.y - HEADING_UP);
+        pen.letter(&f, w.heading, px + 8.0, py + w.y - HEADING_UP);
+        // the row numbers' capitals beside the rows' text
         for i in w.first..w.first + w.rows {
             let n = format!("{}", i - w.first + 1);
-            pen.letter(&f, &n, px + 13.0 - f.width(&n), py + row_top(i) + 3.0);
+            pen.letter(&f, &n, px + LW_X - 4.0 - f.width(&n), py + row_top(i) + TEXT_DY as f32);
         }
         // the window: the highlight under its ring, the ring, the glass
         let (wx, wy, h) = (px + LW_X, py + w.y, glass_h(w.rows));
-        pen.fill(&rr(wx, wy + 1.5, LW_W, h, 1.5), pal.panel_ring_lip);
-        pen.fill(&rr(wx - 1.0, wy - 1.0, LW_W + 2.0, h + 2.0, 2.5), pal.panel_ring);
-        let gls = rr(wx, wy, LW_W, h, 1.5);
+        pen.fill(&rr(wx, wy + 2.0, LW_W, h, 2.0), pal.panel_ring_lip);
+        pen.fill(&rr(wx - 2.0, wy - 2.0, LW_W + 4.0, h + 4.0, 4.0), pal.panel_ring);
+        let gls = rr(wx, wy, LW_W, h, 2.0);
         pen.fill_grad(&gls, &[(wy, pal.glass_top), (wy + h, pal.glass_bottom)]);
         pen.glass_detail(&gls);
     }
@@ -1120,7 +1133,7 @@ fn list_back(pen: &mut Pen, px: f32, py: f32) {
     // the ticks tying each key to its row
     let mut ticks = Path::new();
     for i in 0..LIST_ROWS {
-        ticks.poly(raster::rect_path(px + 130.0, py + row_top(i) + KEY_DY + 3.0, 3.0, 1.0));
+        ticks.poly(raster::rect_path(px + TICK_X, py + row_top(i) + KEY_DY + KEY_H / 2.0, TICK_W, 1.0));
     }
     pen.engrave(&ticks);
 }
@@ -1134,8 +1147,8 @@ fn list_front(pen: &mut Pen, px: f32, py: f32, m: &Model, item: Item, v: &ListVi
     }
     // the keys' legend, a multiplication sign like a calculator's
     let mut x = Path::new();
-    raster::stroke_polyline(&mut x, &[(0.5, 0.5), (4.5, 4.5)], 1.0);
-    raster::stroke_polyline(&mut x, &[(4.5, 0.5), (0.5, 4.5)], 1.0);
+    raster::stroke_polyline(&mut x, &[(0.75, 0.75), (5.25, 5.25)], 1.5);
+    raster::stroke_polyline(&mut x, &[(5.25, 0.75), (0.75, 5.25)], 1.5);
     for i in 0..LIST_ROWS {
         pen.key(px + KEY_X, py + row_top(i) + KEY_DY, KEY_W, KEY_H, &x, v.down == Some(i));
     }
@@ -1148,7 +1161,7 @@ fn cover(pen: &mut Pen, gx: f32, gy: f32, v: &ListView, w: &Window) {
     let pal = *pen.pal;
     let h = glass_h(w.rows);
     let mut mask = Path::new();
-    mask.poly(raster::round_rect(gx, gy, LW_W, h, 1.5));
+    mask.poly(raster::round_rect(gx, gy, LW_W, h, 2.0));
     let mut hole = raster::rect_path(gx + MASK_W, gy + MASK_EDGE, LW_W - MASK_W - MASK_EDGE, h - 2.0 * MASK_EDGE);
     hole.reverse();
     mask.poly(hole);
@@ -1200,9 +1213,9 @@ pub fn panel_glare(c: &mut Canvas, k: i32, pal: &Palette, item: Item, at: (f32, 
 /// One window's reflection: its glass's top left and height.
 fn reflection(pen: &mut Pen, gx: f32, gy: f32, h: f32, at: (f32, f32)) {
     let pal = *pen.pal;
-    let hy = (gy + h * (0.395 + 0.32 * at.1)).clamp(gy + 4.0, gy + h - 4.0);
+    let hy = (gy + h * (0.395 + 0.32 * at.1)).clamp(gy + 6.0, gy + h - 6.0);
     let mut upper = Path::new();
-    upper.poly(raster::round_rect(gx, gy, LW_W, hy - gy, 1.5));
+    upper.poly(raster::round_rect(gx, gy, LW_W, hy - gy, 2.0));
     // fading as 1 - t^3 down to the horizon, in enough stops that no kink shows
     let stops: Vec<(f32, Rgba)> = (0..=GLARE_STOPS)
         .map(|i| {
@@ -1214,9 +1227,9 @@ fn reflection(pen: &mut Pen, gx: f32, gy: f32, h: f32, at: (f32, f32)) {
     // the glint: the top edge lit most where the pointer is, falling off smoothly each side, a
     // device pixel at a time
     let k = pen.k;
-    let (cx, reach) = ((gx + LW_W / 2.0 + at.0 * 66.0) * k, 23.0 * k);
+    let (cx, reach) = ((gx + LW_W / 2.0 + at.0 * 99.0) * k, 35.0 * k);
     let edge = Rgba { a: (pal.cover_edge.a * GLINT).min(1.0), ..pal.cover_edge };
-    let (x0, x1) = (((gx + 1.5) * k) as i32, ((gx + LW_W - 1.5) * k) as i32);
+    let (x0, x1) = (((gx + 2.0) * k) as i32, ((gx + LW_W - 2.0) * k) as i32);
     for y in (gy * k) as i32..((gy + 1.0) * k) as i32 {
         for x in x0..x1 {
             let d = (x as f32 + 0.5 - cx) / reach;
@@ -1231,7 +1244,33 @@ fn reflection(pen: &mut Pen, gx: f32, gy: f32, h: f32, at: (f32, f32)) {
 const GLARE_STOPS: usize = 10;
 const GLINT: f32 = 2.4;
 
-/// The colour screen's own icons, [`icons::SIZE`] square, a row a byte (bit 7 at the left): a
-/// program without a readable icon, and one that couldn't be ended.
-const COG: [u8; icons::SIZE] = [0b00011000, 0b01111110, 0b01100110, 0b11000011, 0b11000011, 0b01100110, 0b01111110, 0b00011000];
-const PADLOCK: [u8; icons::SIZE] = [0b00111100, 0b01100110, 0b01000010, 0b11111111, 0b11100111, 0b11100111, 0b11111111, 0b01111110];
+/// The colour screen's own icons, [`icons::SIZE`] square, a row a number (its top bit at the
+/// left): a program without a readable icon, and one that couldn't be ended.
+const COG: [u16; icons::SIZE] = [
+    0b000011110000,
+    0b010111111010,
+    0b001111111100,
+    0b011110011110,
+    0b011100001110,
+    0b111000000111,
+    0b111000000111,
+    0b011100001110,
+    0b011110011110,
+    0b001111111100,
+    0b010111111010,
+    0b000011110000,
+];
+const PADLOCK: [u16; icons::SIZE] = [
+    0b000111111000,
+    0b001110011100,
+    0b001100001100,
+    0b001100001100,
+    0b001100001100,
+    0b011111111110,
+    0b011111111110,
+    0b011110011110,
+    0b011110011110,
+    0b011111011110,
+    0b011111111110,
+    0b001111111100,
+];

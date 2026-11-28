@@ -11,9 +11,9 @@ use windows_sys::Win32::Graphics::Gdi::{
     OUT_TT_ONLY_PRECIS, SelectObject, TT_PRIM_LINE, TT_PRIM_QSPLINE,
 };
 
-/// The capitals' height in design pixels: Arial's are 0.716 of its em, so an em of 7.
-const CAP: f32 = 5.0;
-const EM: f32 = 7.0;
+/// The capitals' height in the panel's design pixels: Arial's are 0.716 of its em, so an em of 10.5.
+const CAP: f32 = 7.5;
+const EM: f32 = 10.5;
 /// Arial's own units to the em: outlines read at this size are exact.
 const UNITS: i32 = 2048;
 /// No transformation: GDI fails with a zero matrix.

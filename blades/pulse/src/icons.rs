@@ -1,5 +1,5 @@
 //! Programs' own icons for the list's colour screen: the icon in the program's file, cut down to
-//! [`SIZE`] x [`SIZE`] opaque or clear pixels, one design pixel each, for a slightly pixelated look.
+//! [`SIZE`] x [`SIZE`] opaque or clear pixels, one panel design pixel each, for a slightly pixelated look.
 use crate::procs::Proc;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -15,12 +15,12 @@ use windows_sys::Win32::UI::Shell::SHDefExtractIconW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, ICONINFO};
 
 /// An icon's pixels a side.
-pub const SIZE: usize = 8;
+pub const SIZE: usize = 12;
 /// Row by row, `0xAARRGGBB` with alpha 0 or 255.
 pub type Icon = [u32; SIZE * SIZE];
 
-/// The size the icon is read at before it's cut down.
-const READ: u32 = 32;
+/// The size the icon is read at before it's cut down: four pixels to each of its own.
+const READ: u32 = 48;
 /// A pixel is opaque when at least this much of its area is covered.
 const OPAQUE: u32 = 102;
 

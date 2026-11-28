@@ -1,4 +1,4 @@
-//! What the glass shows: seven-segment readouts, the 3x5 pixel font and the dot-matrix graphs.
+//! What the glass shows: seven-segment readouts, the 5x7 pixel font and the dot-matrix graphs.
 //! Geometry is in design pixels (1 = one pixel at 100% scaling); the bar scales it.
 use crate::model::{BURST_KBS, HOT, Series};
 use crate::raster::{self, Path, Pt};
@@ -41,6 +41,13 @@ pub struct Readout {
     pub lit: Path,
     pub ghost: Path,
     pub w: f32,
+}
+
+impl Readout {
+    /// The readout `s` times as big.
+    pub fn scaled(self, s: f32) -> Readout {
+        Readout { lit: self.lit.map(|(x, y)| (x * s, y * s)), ghost: self.ghost.map(|(x, y)| (x * s, y * s)), w: self.w * s }
+    }
 }
 
 /// A horizontal segment between nodes `xl` and `xr` on centre line `yc`; `k` is which way its tips lean.
@@ -272,49 +279,45 @@ impl Bitmap {
     }
 }
 
-/// 3x5 pixel font: five rows of bits per glyph, in hex. M, N and W are four wide.
-fn glyph(c: u8) -> Option<&'static [u8; 5]> {
+/// The pixel font's glyphs: 5 x 7, a glyph and a column of space a character.
+const GLYPH_W: usize = 5;
+pub const GLYPH_H: usize = 7;
+const ADVANCE: usize = GLYPH_W + 1;
+
+/// The pixel font: seven rows of five bits per glyph, each a digit in base 32 (0-9, A-V).
+fn glyph(c: u8) -> Option<&'static [u8; GLYPH_H]> {
     Some(match c {
-        b'A' => b"25755", b'B' => b"65656", b'C' => b"34443", b'D' => b"65556", b'E' => b"74647", b'F' => b"74644",
-        b'G' => b"34553", b'H' => b"55755", b'I' => b"72227", b'J' => b"11152", b'K' => b"55655", b'L' => b"44447",
-        b'M' => b"9FF99", b'N' => b"9DB99", b'O' => b"25552", b'P' => b"65644", b'Q' => b"25563", b'R' => b"65655",
-        b'S' => b"34216", b'T' => b"72222", b'U' => b"55557", b'V' => b"55552", b'W' => b"99FF9", b'X' => b"55255",
-        b'Y' => b"55222", b'Z' => b"71247", b'0' => b"75557", b'1' => b"26227", b'2' => b"61247", b'3' => b"61216",
-        b'4' => b"55711", b'5' => b"74616", b'6' => b"34757", b'7' => b"71222", b'8' => b"75757", b'9' => b"75716",
-        b'.' => b"00002", b'/' => b"11244", b':' => b"02020", b'-' => b"00700", b'%' => b"51245", b'*' => b"25200",
+        b'A' => b"EHHVHHH", b'B' => b"UHHUHHU", b'C' => b"EHGGGHE", b'D' => b"UHHHHHU", b'E' => b"VGGUGGV", b'F' => b"VGGUGGG",
+        b'G' => b"EHGNHHF", b'H' => b"HHHVHHH", b'I' => b"E44444E", b'J' => b"72222IC", b'K' => b"HIKOKIH", b'L' => b"GGGGGGV",
+        b'M' => b"HRLLHHH", b'N' => b"HHPLJHH", b'O' => b"EHHHHHE", b'P' => b"UHHUGGG", b'Q' => b"EHHHLID", b'R' => b"UHHUKIH",
+        b'S' => b"FGGE11U", b'T' => b"V444444", b'U' => b"HHHHHHE", b'V' => b"HHHHHA4", b'W' => b"HHHLLLA", b'X' => b"HHA4AHH",
+        b'Y' => b"HHA4444", b'Z' => b"V1248GV", b'0' => b"EHJLPHE", b'1' => b"4C4444E", b'2' => b"EH1248V", b'3' => b"V2421HE",
+        b'4' => b"26AIV22", b'5' => b"VGU11HE", b'6' => b"68GUHHE", b'7' => b"V124888", b'8' => b"EHHEHHE", b'9' => b"EHHF12C",
+        b'.' => b"00000CC", b'/' => b"01248G0", b':' => b"0CC0CC0", b'-' => b"000V000", b'%' => b"OP248J3", b'*' => b"04LEL40",
         // `~` stands for the rest of a name cut short.
-        b'~' => b"00005", b'_' => b"00007", b'?' => b"61202", b'(' => b"24442", b')' => b"42224",
+        b'~' => b"000000L", b'_' => b"000000V", b'?' => b"EH12404", b'(' => b"2488842", b')' => b"8422248",
         _ => return None,
     })
 }
 
-fn wide(c: u8) -> bool {
-    matches!(c, b'M' | b'N' | b'W')
-}
-
 /// The width of `s` in the pixel font, without the gap after its last glyph.
 pub fn text_w(s: &str) -> usize {
-    s.bytes().map(|c| if wide(c) { 5 } else { 4 }).sum::<usize>().saturating_sub(1)
+    (s.len() * ADVANCE).saturating_sub(1)
 }
 
 /// `s` in the pixel font; `fixed`, when not 0, is the bitmap's width (for text that changes).
 pub fn text(s: &str, hot: bool, fixed: usize) -> Bitmap {
-    let w: usize = s.bytes().map(|c| if wide(c) { 5 } else { 4 }).sum();
-    let mut b = Bitmap::new(if fixed > 0 { fixed } else { w }, 5);
-    let mut x = 0i32;
-    for c in s.bytes() {
-        let gw = if wide(c) { 4 } else { 3 };
-        if let Some(g) = glyph(c) {
-            for (r, &hex) in g.iter().enumerate() {
-                let bits = (hex as char).to_digit(16).unwrap_or(0);
-                for col in 0..gw {
-                    if bits >> (gw - 1 - col) & 1 != 0 {
-                        b.ps(x + col, r as i32, if hot { HOT_PX } else { LIT });
-                    }
+    let mut b = Bitmap::new(if fixed > 0 { fixed } else { s.len() * ADVANCE }, GLYPH_H);
+    for (i, c) in s.bytes().enumerate() {
+        let Some(g) = glyph(c) else { continue };
+        for (r, &d) in g.iter().enumerate() {
+            let bits = (d as char).to_digit(32).unwrap_or(0);
+            for col in 0..GLYPH_W {
+                if bits >> (GLYPH_W - 1 - col) & 1 != 0 {
+                    b.ps((i * ADVANCE + col) as i32, r as i32, if hot { HOT_PX } else { LIT });
                 }
             }
         }
-        x += gw + 1;
     }
     b
 }
