@@ -13,11 +13,11 @@ mod letters;
 mod metrics;
 mod model;
 mod procs;
-mod raster;
 mod settings;
 mod status;
-mod theme;
 mod window;
+
+use pk_lcd::{raster, theme};
 
 pk::entry!(main);
 

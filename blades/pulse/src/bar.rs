@@ -7,15 +7,15 @@ use crate::icons::{self, Icon};
 use crate::letters::Face;
 use crate::model::{BURST_KBS, HOT, Model, Series};
 use crate::procs::Proc;
-use crate::raster::{self, Canvas, Mask, Paint, Path, Pt};
+use crate::raster::{self, Canvas, Path, Pt};
 use crate::theme::{Palette, Rgba};
+use pk_lcd::pen::{Pen, path_bounds};
 use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-/// The bar's height in design pixels.
-pub const BAR_H: i32 = 43;
+pub use pk_lcd::BAR_H;
 /// Space at the bar's left and right ends.
 const PAD: f32 = 3.0;
 /// Each tile's box: from row 2, 39 rows tall.
@@ -80,12 +80,6 @@ pub struct Layout {
     pub tiles: Vec<Tile>,
 }
 
-/// The rows anything is drawn on, from the icons' top lip to the surround's bottom lip: the first
-/// and how many.
-pub const fn ink_rows() -> (i32, i32) {
-    (TILE_Y as i32 - 1, BAR_H - 3)
-}
-
 impl Layout {
     /// The metrics in `metrics` side by side on one glass.
     pub fn new(k: i32, metrics: &[Item]) -> Layout {
@@ -120,43 +114,18 @@ impl Layout {
     }
 }
 
-/// Draws with design-pixel geometry on a canvas of device pixels.
-struct Pen<'a> {
-    c: &'a mut Canvas,
-    k: f32,
-    pal: &'a Palette,
+/// Pulse's own drawing beyond the shared pen: the faceplate, the bar's surround, its icons and
+/// one-colour glyphs, and the engraving.
+trait Plastic {
+    fn glyph(&mut self, rows: &[u16; icons::SIZE], x: f32, y: f32, col: Rgba);
+    fn plate(&mut self, shape: &Path, y0: f32, y1: f32);
+    fn surround(&mut self, sur: &Path, gls: &Path);
+    fn icon(&mut self, item: Item, x: f32, y: f32, hot: bool);
+    fn engrave(&mut self, g: &Path);
+    fn letter(&mut self, f: &Face, s: &str, x: f32, y: f32);
 }
 
-impl Pen<'_> {
-    fn dev(&self, p: &Path) -> Path {
-        let k = self.k;
-        p.map(|(x, y)| (x * k, y * k))
-    }
-    fn fill(&mut self, p: &Path, col: Rgba) {
-        if col.a > 0.0 {
-            let d = self.dev(p);
-            self.c.fill(&d, Paint::Solid(col), None);
-        }
-    }
-    /// A vertical gradient from `y0` to `y1` (design pixels) through evenly placed or given stops.
-    fn fill_grad(&mut self, p: &Path, stops: &[(f32, Rgba)]) {
-        let k = self.k;
-        let dev: Vec<(f32, Rgba)> = stops.iter().map(|&(y, c)| (y * k, c)).collect();
-        let d = self.dev(p);
-        self.c.fill(&d, Paint::Vertical(&dev), None);
-    }
-    /// A program's icon, an icon pixel a design pixel, its top left at (x, y).
-    fn icon_pixels(&mut self, icon: &Icon, x: f32, y: f32) {
-        let k = self.k as i32;
-        let (ox, oy) = ((x * self.k) as i32, (y * self.k) as i32);
-        for (i, &p) in icon.iter().enumerate() {
-            if p >> 24 != 0 {
-                let ch = |sh: u32| ((p >> sh) & 255) as f32 / 255.0;
-                let (ix, iy) = ((i % icons::SIZE) as i32, (i / icons::SIZE) as i32);
-                self.c.rect(ox + ix * k, oy + iy * k, k, k, Rgba { r: ch(16), g: ch(8), b: ch(0), a: 1.0 });
-            }
-        }
-    }
+impl Plastic for Pen<'_> {
     /// A one-colour icon, a row a number (its top bit at the left), its top left at (x, y).
     fn glyph(&mut self, rows: &[u16; icons::SIZE], x: f32, y: f32, col: Rgba) {
         let k = self.k as i32;
@@ -168,10 +137,6 @@ impl Pen<'_> {
                 }
             }
         }
-    }
-    fn mask(&mut self, p: &Path) -> Mask {
-        let d = self.dev(p);
-        self.c.mask(&d)
     }
 
     /// The faceplate: gradient, stipple and edge lines, inside `shape` spanning rows `y0..y1`.
@@ -203,28 +168,6 @@ impl Pen<'_> {
         }
     }
 
-    /// The glass's own details inside `gls`: the dark line round its inner edge and the shadow
-    /// under its top edges.
-    fn glass_detail(&mut self, gls: &Path) {
-        let pal = *self.pal;
-        let m = self.mask(gls);
-        let k = self.k as i32;
-        let d = self.dev(gls);
-        let Some((x0, y0, x1, y1)) = bounds(&d) else { return };
-        let edge_alpha = (0.5 * self.k).min(1.0);
-        for y in y0..=y1 {
-            for x in x0..=x1 {
-                let c = m.at(x, y);
-                if c <= 0.0 {
-                    continue;
-                }
-                let inner = c.min(m.at(x - 1, y)).min(m.at(x + 1, y)).min(m.at(x, y - 1)).min(m.at(x, y + 1));
-                self.c.dot(x, y, pal.glass_edge, (c - inner) * edge_alpha);
-                self.c.dot(x, y, pal.glass_shadow, c * (1.0 - m.at(x, y - k)));
-            }
-        }
-    }
-
     /// A surround with its glass: the lips, the surround's gradient, the glow under the glass,
     /// the glass's gradient and its details.
     fn surround(&mut self, sur: &Path, gls: &Path) {
@@ -237,77 +180,6 @@ impl Pen<'_> {
         self.fill(&gls.offset(0.0, 0.5), pal.glass_glow);
         self.fill_grad(gls, &[(gy0, pal.glass_top), (gy1, pal.glass_bottom)]);
         self.glass_detail(gls);
-    }
-
-    /// A readout at (x, y): its shadow, ghost and lit segments.
-    fn readout(&mut self, r: &Readout, x: f32, y: f32) {
-        let pal = *self.pal;
-        self.fill(&r.lit.offset(x + 0.5, y + 0.5), pal.ink_shadow);
-        self.fill(&r.ghost.offset(x, y), pal.ink_ghost);
-        self.fill(&r.lit.offset(x, y), pal.ink);
-    }
-
-    /// A dot matrix's unlit pixels: `w` x `h` of them at (x, y), `sc` design pixels each, tinted,
-    /// with a hairline along each one's top and left.
-    fn grid(&mut self, x: f32, y: f32, w: usize, h: usize, sc: i32) {
-        let pal = *self.pal;
-        let k = self.k as i32;
-        let (ox, oy, s) = ((x * self.k) as i32, (y * self.k) as i32, sc * k);
-        self.c.rect(ox, oy, w as i32 * s, h as i32 * s, pal.grid_tint);
-        let a = (0.2 * k as f32).min(1.0);
-        for by in 0..h as i32 {
-            for bx in 0..w as i32 {
-                let (px, py) = (ox + bx * s, oy + by * s);
-                for i in 0..s {
-                    self.c.dot(px + i, py, pal.grid_line, a);
-                    if i > 0 {
-                        self.c.dot(px, py + i, pal.grid_line, a);
-                    }
-                }
-            }
-        }
-    }
-
-    /// A dot-matrix bitmap's lit pixels at (x, y) on the nearest device pixel, `sc` design pixels
-    /// per bitmap pixel.
-    fn bitmap(&mut self, b: &Bitmap, x: f32, y: f32, sc: i32) {
-        let pal = *self.pal;
-        let (x, y) = (libm::roundf(x * self.k) / self.k, libm::roundf(y * self.k) / self.k);
-        let k = self.k as i32;
-        let (ox, oy, s) = ((x * self.k) as i32, (y * self.k) as i32, sc * k);
-        // drop-shadow(.5px .5px): every lit run, half a pixel down and right
-        let mut sh = Path::new();
-        for by in 0..b.h {
-            let mut bx = 0;
-            while bx < b.w {
-                if b.a[by * b.w + bx] == lcd::OFF {
-                    bx += 1;
-                    continue;
-                }
-                let start = bx;
-                while bx < b.w && b.a[by * b.w + bx] != lcd::OFF {
-                    bx += 1;
-                }
-                let (fx, fy) = (x + (start as i32 * sc) as f32 + 0.5, y + (by as i32 * sc) as f32 + 0.5);
-                sh.poly(raster::rect_path(fx, fy, ((bx - start) as i32 * sc) as f32, sc as f32));
-            }
-        }
-        self.fill(&sh, pal.ink_shadow);
-        for by in 0..b.h {
-            for bx in 0..b.w {
-                let col = match b.a[by * b.w + bx] {
-                    lcd::LIT => pal.ink,
-                    lcd::HOT_PX => pal.hot,
-                    lcd::DIVIDER => pal.divider,
-                    lcd::FILL => pal.fill,
-                    lcd::GHOST => pal.ink_ghost,
-                    lcd::DOWN => pal.net_down,
-                    lcd::DOWN_FILL => pal.net_down_fill,
-                    _ => continue,
-                };
-                self.c.rect(ox + bx as i32 * s, oy + by as i32 * s, s, s, col);
-            }
-        }
     }
 
     /// A metric icon in its 12x12 box at (x, y): its shadow one pixel above, then the icon.
@@ -330,31 +202,6 @@ impl Pen<'_> {
     fn letter(&mut self, f: &Face, s: &str, x: f32, y: f32) {
         let x = libm::floorf(x * self.k + 0.5) / self.k;
         self.engrave(&f.text(s).0.offset(x, y));
-    }
-
-    /// A key with `legend` centred on its cap, at (x, y), `w` x `h` (the panel's design pixels):
-    /// its shadow on the plate, its side wall two pixels below the cap, the cap's gradient and its
-    /// lit top row. Pressed, the cap drops over its wall; its colours stay.
-    fn key(&mut self, x: f32, y: f32, w: f32, h: f32, legend: &Path, down: bool) {
-        let pal = *self.pal;
-        let y = if down { y + KEY_WALL } else { y };
-        let mut cap = Path::new();
-        cap.poly(raster::round_rect(x, y, w, h, 3.0));
-        if down {
-            self.fill(&cap.offset(0.0, 1.0), pal.key_shadow);
-        } else {
-            self.fill(&cap.offset(0.0, KEY_WALL + 1.0), pal.key_shadow);
-            self.fill(&cap.offset(0.0, KEY_WALL), pal.key_side);
-        }
-        self.fill_grad(&cap, &[(y, pal.key_top), (y + h, pal.key_bottom)]);
-        // inset 0 1px 0: the cap's top row lit, under the rest of the cap
-        self.fill(&cap, pal.key_edge);
-        let mut body = Path::new();
-        body.poly(raster::round_rect(x, y + 1.0, w, h - 1.0, 3.0));
-        self.fill_grad(&body, &[(y, pal.key_top), (y + h, pal.key_bottom)]);
-        let (x0, y0, x1, y1) = path_bounds(legend);
-        let (lx, ly) = (x + libm::floorf((w - (x1 - x0)) / 2.0) - x0, y + libm::floorf((h - (y1 - y0)) / 2.0) - y0);
-        self.fill(&legend.offset(lx, ly), pal.key_legend);
     }
 }
 
@@ -427,22 +274,6 @@ fn stipple(k: i32) -> (Vec<f32>, Vec<f32>) {
         }
     }
     (light, dark)
-}
-
-fn path_bounds(p: &Path) -> (f32, f32, f32, f32) {
-    let mut b = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-    for &(x, y) in p.contours.iter().flatten() {
-        b = (b.0.min(x), b.1.min(y), b.2.max(x), b.3.max(y));
-    }
-    b
-}
-
-fn bounds(p: &Path) -> Option<(i32, i32, i32, i32)> {
-    if p.contours.is_empty() {
-        return None;
-    }
-    let b = path_bounds(p);
-    Some((libm::floorf(b.0) as i32 - 1, libm::floorf(b.1) as i32 - 1, libm::ceilf(b.2) as i32 + 1, libm::ceilf(b.3) as i32 + 1))
 }
 
 fn poly(pts: &[(f32, f32, f32)], ox: f32, oy: f32) -> Path {
@@ -894,12 +725,13 @@ const ICON_DY: f32 = 2.0;
 /// The engraved ticks before the keys: left edge and width.
 const TICK_X: f32 = 195.0;
 const TICK_W: f32 = 4.0;
-/// The keys: left edge, top from its row's top, size, and the side wall under the cap (how far
-/// a press takes it).
+/// The keys: left edge, top from its row's top, size, the cap's corner radius, and the side wall
+/// under the cap (how far a press takes it).
 const KEY_X: f32 = 200.0;
 const KEY_DY: f32 = 2.0;
 const KEY_W: f32 = 16.0;
 const KEY_H: f32 = 10.0;
+const KEY_R: f32 = 3.0;
 const KEY_WALL: f32 = 2.0;
 /// Bitmap columns: a name's and its characters, the bar's left and (for a one-letter unit) width,
 /// the value's right edge.
@@ -1150,7 +982,7 @@ fn list_front(pen: &mut Pen, px: f32, py: f32, m: &Model, item: Item, v: &ListVi
     raster::stroke_polyline(&mut x, &[(0.75, 0.75), (5.25, 5.25)], 1.5);
     raster::stroke_polyline(&mut x, &[(5.25, 0.75), (0.75, 5.25)], 1.5);
     for i in 0..LIST_ROWS {
-        pen.key(px + KEY_X, py + row_top(i) + KEY_DY, KEY_W, KEY_H, &x, v.down == Some(i));
+        pen.key(px + KEY_X, py + row_top(i) + KEY_DY, KEY_W, KEY_H, KEY_R, KEY_WALL, &x, v.down == Some(i));
     }
 }
 
@@ -1179,7 +1011,7 @@ fn cover(pen: &mut Pen, gx: f32, gy: f32, v: &ListView, w: &Window) {
         let (x, y) = (gx + ICON_X, t + ICON_DY);
         match v.icons.get(i).copied().flatten() {
             _ if v.denied == Some(i) => pen.glyph(&PADLOCK, x, y, pal.app_deny),
-            Some(icon) => pen.icon_pixels(&icon, x, y),
+            Some(icon) => pen.icon_pixels(&icon, icons::SIZE, x, y),
             // on a lit cell, the screen's own black
             None => pen.glyph(&COG, x, y, if v.sel == Some(i) { pal.cover_mask } else { pal.app_none }),
         }

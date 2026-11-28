@@ -141,7 +141,7 @@ fn preview(out: &mut Writer, args: &[String]) -> u32 {
         return 2;
     }
     let pal = if theme_arg.ends_with(".json") {
-        match settings::read_file(&theme_arg) {
+        match pk::fs::read_file(&theme_arg) {
             Some(b) => theme::parse(core::str::from_utf8(&b).unwrap_or("")).map_err(|e| format!("{theme_arg}: {e}")),
             None => Err(format!("Can't read {theme_arg}")),
         }
@@ -194,14 +194,14 @@ fn preview(out: &mut Writer, args: &[String]) -> u32 {
         let w = (px + ox + pc.w as i32).max(bw as i32 + ox) as usize;
         let h = (py + oy + pc.h as i32).max(bh as i32 + oy) as usize;
         let mut all = Canvas::new(w, h);
-        compose(&mut all, &c, ox, oy);
-        compose(&mut all, &pc, px + ox, py + oy);
+        raster::compose(&mut all, &c, ox, oy);
+        raster::compose(&mut all, &pc, px + ox, py + oy);
         all
     } else {
         c
     };
     let png = raster::png(img.w, img.h, &img.rgba());
-    match settings::write_file(path, &png) {
+    match pk::fs::write_file(path, &png) {
         Ok(()) => {
             wl!(out, "Wrote {path} ({}x{})", img.w, img.h);
             0
@@ -213,20 +213,3 @@ fn preview(out: &mut Writer, args: &[String]) -> u32 {
     }
 }
 
-/// Draws `src` over `dst` at (x, y), both premultiplied.
-fn compose(dst: &mut Canvas, src: &Canvas, x: i32, y: i32) {
-    for sy in 0..src.h as i32 {
-        for sx in 0..src.w as i32 {
-            let (dx, dy) = (sx + x, sy + y);
-            if dx < 0 || dy < 0 || dx as usize >= dst.w || dy as usize >= dst.h {
-                continue;
-            }
-            let s = src.px[sy as usize * src.w + sx as usize];
-            let d = &mut dst.px[dy as usize * dst.w + dx as usize];
-            let sa = (s >> 24) as u32;
-            let inv = 255 - sa;
-            let ch = |sh: u32| ((s >> sh) & 255) + (((*d >> sh) & 255) * inv + 127) / 255;
-            *d = (ch(24).min(255) << 24) | (ch(16).min(255) << 16) | (ch(8).min(255) << 8) | ch(0).min(255);
-        }
-    }
-}

@@ -15,7 +15,7 @@ network as seven-segment readouts over dot-matrix graphs.
 - **Top 10 processes**: the CPU, memory, GPU and disk panels list the ten programs using the
   most, with a calculator key on each row: press X to select a program, X again to end it.
 - **Stays put**: every digit and graph column has a fixed place, so nothing shifts as numbers change.
-- **Themes are colour files**: ivory, graphite and navy built in. Copy one from `themes/` into
+- **Themes are colour files**: ivory, graphite and navy built in. Copy one from `crates/pk-lcd/themes/` into
   `%APPDATA%\Pulse\themes`, rename it and change its colours to make your own; right-click the
   bar to switch.
 

@@ -23,8 +23,9 @@ The blades and the runner are Rust, in one Cargo workspace (`Cargo.toml` at the 
 pinned in `rust-toolchain.toml`), on `crates/pk`: what a `no_std` exe needs instead of Rust's std
 (entry point, heap, arguments, console, registry, single instance, threads) plus the
 full-screen check taskbar blades share, `crates/pk-windows`
-for generated COM/WinRT bindings (`cargo run -p pk-windows-gen`), and `crates/pk-build` for their
-build scripts. The runner's two settings windows share `runner/core`.
+for generated COM/WinRT bindings (`cargo run -p pk-windows-gen`), `crates/pk-build` for their
+build scripts, and `crates/pk-lcd` for Pulse's look (rasterizer, themes, seven segments, pixel
+font, glass and keys), which NowPlaying shares. The runner's two settings windows share `runner/core`.
 
 ## Rules every change follows
 

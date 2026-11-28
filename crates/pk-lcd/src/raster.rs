@@ -456,3 +456,21 @@ fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
     }
     out.extend_from_slice(&(!crc).to_be_bytes());
 }
+
+/// Draws `src` over `dst` at (x, y), both premultiplied.
+pub fn compose(dst: &mut Canvas, src: &Canvas, x: i32, y: i32) {
+    for sy in 0..src.h as i32 {
+        for sx in 0..src.w as i32 {
+            let (dx, dy) = (sx + x, sy + y);
+            if dx < 0 || dy < 0 || dx as usize >= dst.w || dy as usize >= dst.h {
+                continue;
+            }
+            let s = src.px[sy as usize * src.w + sx as usize];
+            let d = &mut dst.px[dy as usize * dst.w + dx as usize];
+            let sa = (s >> 24) as u32;
+            let inv = 255 - sa;
+            let ch = |sh: u32| ((s >> sh) & 255) + (((*d >> sh) & 255) * inv + 127) / 255;
+            *d = (ch(24).min(255) << 24) | (ch(16).min(255) << 16) | (ch(8).min(255) << 8) | ch(0).min(255);
+        }
+    }
+}
