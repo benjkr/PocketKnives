@@ -18,7 +18,9 @@ commands here and in this blade's `docs/` are from `blades/pulse/`.
 - **Nothing moves when values change**: every readout has fixed cells and every graph fixed
   columns. A change to a value's format keeps its width.
 - **The geometry is the approved mocks'** (the bar "M2", the process list "P4" with two presses
-  to kill and the colour screen of "S2"; one design pixel = one CSS pixel); show a visible
+  to kill and the colour screen of "S2"; one bar design pixel = one CSS pixel). The panels are
+  the mocks at half again their size, redrawn on their own whole design pixels (two thirds of
+  the bar's) so they stay sharp at 100%; never draw them at a fractional scale. Show a visible
   change with `--preview-render` before and after.
 - **Lettering on the plastic is Arial Bold** (`src/letters.rs`), like a calculator's printed
   labels; text on glass is the LCD's pixel font or seven segments.

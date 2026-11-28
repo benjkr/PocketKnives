@@ -17,10 +17,9 @@ What it does now. Keep it current in the same change, and lean.
   say on which monitor).
 - **Scaling**: every design pixel is a whole number of device pixels, the nearest to the taskbar's
   scaling and at least 1 (100% and 125%: 1; 150% to 225%: 2; 250%: 3), so the dot matrix and the
-  engraving stay sharp. The panels are half again the bar's size (at 100%, 1.5 device pixels a
-  design pixel; at 150%, 3), half a step less at a time where the tallest wouldn't fit beside the
-  bar. A scale of a whole and a half is drawn at twice that and halved, so every design pixel
-  spans the same device pixels.
+  engraving stay sharp. The panels are half again the bar's size: they have their own design
+  pixels, two thirds of the bar's, drawn at the bar's scale (at 100%, one device pixel each), a
+  whole step less at a time where the tallest wouldn't fit beside the bar.
 - **Once a second** it samples the system and redraws. Hovering a metric shows its panel above it
   (below it in a taskbar along the top); the panel stays while the pointer crosses to it and is on
   it, and goes when the pointer leaves both. The panel never takes focus; its keys take clicks.
@@ -28,8 +27,8 @@ What it does now. Keep it current in the same change, and lean.
 
 ## Look
 
-The approved design "M2" (`src/bar.rs` holds its geometry; one design pixel = one CSS pixel of
-the mock):
+The approved design "M2" (`src/bar.rs` holds its geometry; one bar design pixel = one CSS pixel
+of the mock; the panels are the mocks at half again their size, on whole panel design pixels):
 
 - From the left, the metric tiles CPU, memory, GPU, disk and network (each can be hidden), with no
   faceplate or shadow so the glass and surround sit directly in the taskbar.
@@ -46,7 +45,8 @@ the mock):
   below in its own, fainter colour, on a log scale to 10 MB/s. While the history fills up, graphs end at the right edge (now).
 - **Hot**: a meter above 70%, or network traffic of 1 MB/s or more either way. Hot pixels take
   the `hot` colour, and the metric's icon takes `iconHot`.
-- **The panel**: the metric's name and value, the last minute at twice the dot size with axes
+- **The panel**: the metric's name and value, the last minute at three times the bar's dot size
+  with axes
   (and a dotted 70% line), and a footer: per-core bars and the effective clock speed (CPU);
   used and total memory (memory); used and total dedicated video memory (GPU); read and write
   rates (disk); up and down rates (network). Rates in the panels carry `/S` (K/S, M/S, G/S:
@@ -60,8 +60,9 @@ the mock):
   pressed.
   - Engraved: each window's heading (`TOP PROCESSES`, `TOP SERVICES`), its row numbers (1–7,
     1–3) and a tick from each row to its key. Lettering on the plastic is in capitals like a
-    calculator's printed labels: Arial Bold (every Windows has it), 5 design pixels to the
-    capitals' top, unhinted so the letters space evenly. Text on glass stays in the pixel font.
+    calculator's printed labels: Arial Bold (every Windows has it), 7.5 panel design pixels to
+    the capitals' top, unhinted so the letters space evenly. Text on glass stays in the 5 x 7
+    pixel font.
   - The keys' legend is a multiplication sign `×`.
   - Each window is one cover glass over two displays, with black printed on its back
     round the LCD's opening and over a colour screen at its left. It reflects a window behind
@@ -69,12 +70,12 @@ the mock):
     glint on its top edge. While the panel is open the horizon rises and falls with the pointer
     and the glint follows it across, easing there about 30 times a second; only the glare is
     redrawn, and nothing when it has settled.
-  - The LCD: a row per program, 11 pixels apart: its name (9 characters, `~` for the rest), a
+  - The LCD: a row per program, 16 pixels apart: its name (9 characters, `~` for the rest), a
     bar of its share of the whole (the CPU, all memory, the GPU, all programs' I/O) and its
     value (disk rates with `/S`, their bars shorter by its width). A program over 70% of the
     whole is hot (not for I/O).
-  - The colour screen: each row's program's own icon, read from its file, 8 x 8 pixels of one
-    design pixel each, with no tile round it (the screen's black is the print's). A program
+  - The colour screen: each row's program's own icon, read from its file, 12 x 12 pixels of one
+    panel design pixel each, with no tile round it (the screen's black is the print's). A program
     whose file can't be read (system and protected processes) or that has no icon shows a cog;
     the program that couldn't be ended shows a padlock; the selected row's cell lights.
   - A key per row: the first press selects the program (its row in inverse, its icon's cell lit,

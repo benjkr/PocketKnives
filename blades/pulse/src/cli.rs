@@ -176,7 +176,7 @@ fn preview(out: &mut Writer, args: &[String]) -> u32 {
     bar::bar(&mut c, &l, &pal, &m, hover);
     // A panel is drawn above the bar where the window would put it.
     let img = if let (Some(item), Some(i)) = (panel, hover) {
-        let (pk, halve) = l.panel_draw();
+        let pk = l.panel_k;
         let (pw, ph) = bar::panel_size(pk, item);
         let mut pc = Canvas::new(pw, ph);
         let row = |r: usize| r.checked_sub(1);
@@ -186,14 +186,9 @@ fn preview(out: &mut Writer, args: &[String]) -> u32 {
         let view = bar::ListView { rows, sel: row(select), denied: row(deny), down: row(press), icons };
         bar::panel(&mut pc, pk, &pal, &m, item, &view);
         bar::panel_glare(&mut pc, pk, &pal, item, (0.0, 0.0));
-        if halve {
-            let mut half = Canvas::new(pw.div_ceil(2), ph.div_ceil(2));
-            pc.halve_into(&mut half);
-            pc = half;
-        }
-        let margin = (bar::PANEL_MARGIN as f32 * l.panel_scale()) as i32;
+        let margin = bar::PANEL_MARGIN * pk;
         let px = (l.panel_x(i) * k as f32) as i32 - margin;
-        let body = (bar::panel_h(item) as f32 * l.panel_scale()) as i32;
+        let body = bar::panel_h(item) * pk;
         let py = -bar::PANEL_GAP * k - body - margin;
         let (ox, oy) = ((-px).max(0), -py);
         let w = (px + ox + pc.w as i32).max(bw as i32 + ox) as usize;
