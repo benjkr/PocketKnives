@@ -34,7 +34,7 @@ blades/<name>/              one lower-case word: the folder and exe name
 - **A preview**: how a change is shown to the user before it ships.
 - **A place in the PocketKnives installer** ([installer](../specs/installer.md)): its exe, a Start
   menu entry, how it starts with Windows and its stop command, listed in
-  [live testing](live-testing.md).
+  [live testing](live-testing.md), and its version in the release notes.
 - **A row in Settings**: give the runner the blade's name, description, ICO version of the
   blade icon, exe, single-instance mutex, stop command (the tray menu's Exit runs it), its settings
   commands and its existing sign-in setting.

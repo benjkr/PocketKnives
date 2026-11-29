@@ -39,8 +39,10 @@ elease`. It needs no runtime and no VC++
 
 ## Releases
 
-- Bump `version` in `win/Cargo.toml`, tag `master` as `quicktooth-vX.Y.Z`
-  ([pull requests](../../../../docs/working/pull-requests.md)) and build the installer from the tag.
+- QuickTooth ships in the suite's release
+  ([installer](../../../../docs/specs/installer.md#releases)): bump `version` in
+  `win/Cargo.toml` when it changed; the release notes show it. `installer/release.ps1` checks the
+  icon credit below.
 
 ## Before a public release
 
