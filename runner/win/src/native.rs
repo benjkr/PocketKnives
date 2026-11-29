@@ -323,11 +323,11 @@ impl Native {
             self.add_row_icon(self.own(win::file_icon(&self.suite.blade_icon(blade), size)));
         }
 
-        let general_list = self.create_list(LIST_X, 8, LIST_WIDTH, LIST_ROW_HEIGHT, false)?;
+        let general_list = self.create_list(LIST_X, 8, LIST_WIDTH, LIST_ROW_HEIGHT, false, true)?;
         self.general_list.set(general_list);
         add_row(general_list, 0, GENERAL_NAME, 0, 0);
         self.control("STATIC", BLADES_LABEL, 0, (8, 46, 156, 18), 0, true, 0)?;
-        let blade_list = self.create_list(8, 64, 156, 128, true)?;
+        let blade_list = self.create_list(8, 64, 156, 128, true, true)?;
         self.blade_list.set(blade_list);
         let original = *self.original.borrow();
         for (i, blade) in BLADES.iter().enumerate() {
@@ -336,7 +336,8 @@ impl Native {
         let hint = self.control("STATIC", "Checked blades start when you sign in.", 0, (8, 198, 156, 36), 0, false, 0)?;
         self.hint_label.set(hint);
         // Placed with the layout below, level with the buttons.
-        let about_list = self.create_list(LIST_X, 0, LIST_WIDTH, LIST_ROW_HEIGHT, false)?;
+        // No icon.
+        let about_list = self.create_list(LIST_X, 0, LIST_WIDTH, LIST_ROW_HEIGHT, false, false)?;
         self.about_list.set(about_list);
         add_row(about_list, 0, ABOUT_NAME, 0, 0);
 
@@ -774,7 +775,7 @@ impl Native {
         Ok(control)
     }
 
-    fn create_list(&self, x: i32, y: i32, width: i32, height: i32, checkboxes: bool) -> Result<HWND> {
+    fn create_list(&self, x: i32, y: i32, width: i32, height: i32, checkboxes: bool, icons: bool) -> Result<HWND> {
         let list_style = LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER;
         let border = if self.classic { WS_BORDER } else { 0 };
         let edge = if self.classic { 0 } else { WS_EX_CLIENTEDGE };
@@ -791,7 +792,9 @@ impl Native {
                 unsafe { ImageList_Destroy(send(list, LVM_SETIMAGELIST, LVSIL_STATE, state_images as isize) as HIMAGELIST) };
             }
         }
-        send(list, LVM_SETIMAGELIST, LVSIL_SMALL, self.icon_list.get() as isize);
+        if icons {
+            send(list, LVM_SETIMAGELIST, LVSIL_SMALL, self.icon_list.get() as isize);
+        }
         let mut column: LVCOLUMNW = unsafe { core::mem::zeroed() };
         column.mask = LVCF_WIDTH;
         column.cx = self.scale(width - 6);

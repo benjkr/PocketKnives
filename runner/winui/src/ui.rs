@@ -202,10 +202,7 @@ fn build() -> Result<NavigationView> {
         ui.pages.borrow_mut().push(item.clone());
         items.Append(&item)?;
     }
-    let about = NavigationViewItem::new()?;
-    let icon = ImageIcon::new()?;
-    icon.SetSource(&load_icon(&ui.suite_icon, 16)?)?;
-    about.SetIcon(&icon)?;
+    let about = NavigationViewItem::new()?; // no icon
     about.SetContent(&boxed(settings::ABOUT_NAME)?)?;
     ui.pages.borrow_mut().push(about.clone());
     navigation.FooterMenuItems()?.Append(&about)?;

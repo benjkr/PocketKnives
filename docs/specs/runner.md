@@ -20,8 +20,9 @@
   `HKCU\Software\PocketKnives` and reopens Settings on General. XP uses classic Win32
   controls and Windows 10 enables visual styles. Windows 11 is a separate WinUI window with Mica
   where Windows supports it. The runner opens the Windows 10 look if WinUI fails to start.
-- The left pane shows General and a Blades list with the name and icon of each blade, and About
-  at the bottom (XP and Windows 10: level with the buttons; Windows 11: the pane's footer item).
+- The left pane shows General and a Blades list with the name and icon of each blade, and About,
+  without an icon, at the bottom (XP and Windows 10: level with the buttons; Windows 11: the
+  pane's footer item).
   Each blade's check box or switch controls its existing sign-in entry. The window edits SnipSnap's Startup
   shortcut and uses QuickTooth's, NowPlaying's and Pulse's `--autostart` commands for their Run entries. Windows launches
   enabled blades at the next sign-in.
