@@ -32,5 +32,21 @@ What it does now. Keep it current in the same change, and lean.
   which commit is installed. The blades' own stand-alone installs (QuickTooth's `publish.ps1` and
   installer, SnipSnap's folder) would run beside this one: they aren't used on the user's PC.
 - **Adding a blade**: build it into the stage in `build.ps1` (with its setting pictures, if it
-  has `picture` settings), and give it a `[Files]` line, a Start
-  menu entry, a "start when I sign in" task and a stop command in `PocketKnives.iss`.
+  has `picture` settings), give it a `[Files]` line, a Start
+  menu entry, a "start when I sign in" task and a stop command in `PocketKnives.iss`, and add its
+  version's file to the release notes' list in `release.ps1`.
+
+## Releases
+
+- `installer/release.ps1` releases `origin/master` as `v<AppVersion>`, locally (when to, and who
+  says so: [pull requests](../working/pull-requests.md#releases-when-the-user-wants-one)). It
+  refuses if that tag exists on either side.
+- **Build** (no arguments): checks what must be true before anything public (README says
+  unsigned; QuickTooth's icon credit), builds `build.ps1` in a clean detached checkout of that
+  commit in `%TEMP%\pocketknives-release`, removed afterwards, and writes
+  `dist\release\v<AppVersion>\`: the installer, picked by its exact name, `notes.md` (each
+  blade's version, the PRs merged since the last `v*` tag, how to install, the SmartScreen
+  warning, SHA-256) and `commit`.
+- **`-Publish`**: refuses if `master` moved since that build. Tags the commit (annotated), pushes
+  the tag and creates a draft GitHub release with that installer and notes (`gh`). The draft is
+  published on GitHub or with `gh release edit v<AppVersion> --draft=false`.

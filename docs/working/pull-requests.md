@@ -33,6 +33,10 @@ Read before committing, branching, opening or updating a PR, merging, tagging, o
 
 ## Releases (when the user wants one)
 
-- Each blade is released on its own: tag `master` as `<blade>-vX.Y.Z` (`quicktooth-v1.3.0`) and
-  build from the tag. The blade's build spec says where its version lives and what must be true
-  before anything public.
+- The suite is released as one: the PocketKnives installer, tagged `vX.Y.Z` from `AppVersion`
+  in `installer/PocketKnives.iss`. No per-blade tags; each blade keeps its own version (where it
+  lives is in its build spec) and the release notes list them.
+- Bump `AppVersion`, and each blade's version that changed, in a PR; merge it; then
+  `installer/release.ps1` builds and `-Publish` uploads ([installer](../specs/installer.md#releases)).
+- `-Publish` pushes a tag and a draft release: run it only when the user asks in that request,
+  after showing them the notes. Publishing the draft is theirs to do or ask for.
