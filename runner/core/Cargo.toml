@@ -1,6 +1,6 @@
 [package]
 name = "runner-core"
-version = "0.1.0"
+version.workspace = true
 description = "What both PocketKnives settings windows share: the suite's settings, the blades' settings and the runner's messages."
 edition.workspace = true
 rust-version.workspace = true

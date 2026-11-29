@@ -46,9 +46,12 @@ if ($LASTEXITCODE -ne 0) { throw 'QuickTooth could not write its setting picture
 # The Windows 11 settings app, with the Windows App SDK runtime beside it.
 & (Join-Path $root 'runner\winui\stage.ps1') -Out (Join-Path $stage 'winui') -Exe (Join-Path $release 'pocketknives-settings.exe')
 
-& $iscc /Qp "/DAppSource=$stage" (Join-Path $PSScriptRoot 'PocketKnives.iss')
+# The suite's version: [workspace.package] in the root Cargo.toml, as the runner has it.
+$version = (cargo metadata --no-deps --format-version 1 --manifest-path (Join-Path $root 'Cargo.toml') | ConvertFrom-Json).packages |
+    Where-Object name -eq 'pocketknives-runner' | ForEach-Object version
+if (-not $version) { throw 'The suite version was not found in Cargo.toml' }
+& $iscc /Qp "/DAppSource=$stage" "/DAppVersion=$version" (Join-Path $PSScriptRoot 'PocketKnives.iss')
 if ($LASTEXITCODE -ne 0) { throw 'ISCC failed' }
 
-Get-ChildItem (Join-Path $root 'dist') -Filter 'PocketKnives-Setup-*.exe' |
-    Sort-Object LastWriteTime | Select-Object -Last 1 |
-    ForEach-Object { "Built $($_.FullName) ($([math]::Round($_.Length / 1MB, 1)) MB)" }
+$setup = Get-Item (Join-Path $root "dist\PocketKnives-Setup-$version.exe")
+"Built $($setup.FullName) ($([math]::Round($setup.Length / 1MB, 1)) MB)"

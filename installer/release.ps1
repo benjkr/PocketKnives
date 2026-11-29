@@ -1,8 +1,8 @@
 #Requires -Version 7
 # Makes a PocketKnives release from origin/master, in two steps (docs/specs/installer.md#releases):
-#   .\installer\release.ps1             # builds dist\release\v<AppVersion>\ from a clean checkout
+#   .\installer\release.ps1             # builds dist\release\v<version>\ from a clean checkout
 #   .\installer\release.ps1 -Publish    # tags that commit, pushes the tag, uploads a draft release
-# The version is AppVersion in installer\PocketKnives.iss on master; the tag is v<AppVersion>.
+# The version is the suite's, [workspace.package] in master's root Cargo.toml; the tag is v<version>.
 # Publishing needs the GitHub CLI, signed in (gh auth login).
 param([switch]$Publish)
 $ErrorActionPreference = 'Stop'
@@ -17,8 +17,8 @@ function Get-RepoFile([string]$Path) { (Invoke-Git show "${commit}:$Path") -join
 
 Invoke-Git fetch --quiet origin master --tags | Out-Null
 $commit = Invoke-Git rev-parse origin/master
-if ((Get-RepoFile 'installer/PocketKnives.iss') -notmatch '#define AppVersion "([^"]+)"') {
-    throw 'AppVersion not found in installer\PocketKnives.iss'
+if ((Get-RepoFile 'Cargo.toml') -notmatch '(?m)^\[workspace\.package\][^\[]*?^version = "([^"]+)"') {
+    throw 'The suite version was not found under [workspace.package] in Cargo.toml'
 }
 $version = $Matches[1]
 $tag = "v$version"
@@ -27,7 +27,7 @@ $out = Join-Path $root "dist\release\$tag"
 
 & git -C $root rev-parse --quiet --verify "refs/tags/$tag" | Out-Null
 if ($LASTEXITCODE -eq 0 -or (Invoke-Git ls-remote --tags origin "refs/tags/$tag")) {
-    throw "$tag already exists: bump AppVersion in installer\PocketKnives.iss on master first"
+    throw "$tag already exists: bump version under [workspace.package] in Cargo.toml on master first"
 }
 
 if ($Publish) {

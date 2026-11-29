@@ -1,15 +1,15 @@
 //! The settings window, built in code (the C# app before it had no XAML pages either): a
-//! NavigationView with General and the blades, each blade's sign-in switch in the pane, and each
-//! page's settings as cards. Every change applies at once through `runner-core`; a refusal shows
+//! NavigationView with General and the blades, each blade's sign-in switch in the pane, About at
+//! its foot, and each page's settings as cards. Every change applies at once through `runner-core`; a refusal shows
 //! the reason in the error bar and puts the control back.
 use crate::bindings::Microsoft::UI::Colors;
 use crate::bindings::Microsoft::UI::Text::FontWeights;
 use crate::bindings::Microsoft::UI::Xaml::Automation::AutomationProperties;
 use crate::bindings::Microsoft::UI::Xaml::Controls::{
-    BitmapIcon, Border, Button, ColumnDefinition, ComboBox, ContentControl, Grid, Image, ImageIcon, InfoBar, InfoBarSeverity,
-    NavigationView, NavigationViewBackButtonVisible, NavigationViewItem, NavigationViewItemHeader, NavigationViewPaneDisplayMode,
-    NavigationViewSelectionChangedEventArgs, ScrollViewer, SelectionChangedEventHandler, StackPanel, TextBlock, ToggleSwitch,
-    XamlControlsResources,
+    BitmapIcon, Border, Button, ColumnDefinition, ComboBox, ContentControl, Grid, HyperlinkButton, Image, ImageIcon, InfoBar,
+    InfoBarSeverity, NavigationView, NavigationViewBackButtonVisible, NavigationViewItem, NavigationViewItemHeader,
+    NavigationViewPaneDisplayMode, NavigationViewSelectionChangedEventArgs, ScrollViewer, SelectionChangedEventHandler, StackPanel,
+    TextBlock, ToggleSwitch, XamlControlsResources,
 };
 use crate::bindings::Microsoft::UI::Xaml::Input::{KeyEventHandler, KeyRoutedEventArgs};
 use crate::bindings::Microsoft::UI::Xaml::Media::Imaging::BitmapImage;
@@ -41,7 +41,7 @@ struct Ui {
     status: InfoBar,
     suite: Suite,
     suite_icon: String,
-    /// General, then the blades: the pane's items, in page order.
+    /// General, the blades, then About: the pane's items, in page order.
     pages: RefCell<Vec<NavigationViewItem>>,
     /// Which blades start at sign-in, as last applied.
     startup: Cell<Startup>,
@@ -202,6 +202,10 @@ fn build() -> Result<NavigationView> {
         ui.pages.borrow_mut().push(item.clone());
         items.Append(&item)?;
     }
+    let about = NavigationViewItem::new()?; // no icon
+    about.SetContent(&boxed(settings::ABOUT_NAME)?)?;
+    ui.pages.borrow_mut().push(about.clone());
+    navigation.FooterMenuItems()?.Append(&about)?;
 
     let content = StackPanel::new()?;
     content.SetSpacing(12.0)?;
@@ -228,10 +232,13 @@ fn build() -> Result<NavigationView> {
     Ok(navigation)
 }
 
+/// The About page's index, after General and the blades.
+const ABOUT: usize = BLADES.len() + 1;
+
 fn page_icon(index: usize) -> String {
-    match index {
-        0 => ui().suite_icon.clone(),
-        i => ui().suite.blade_icon(&BLADES[i - 1]),
+    match index.checked_sub(1).and_then(|i| BLADES.get(i)) {
+        Some(blade) => ui().suite.blade_icon(blade),
+        None => ui().suite_icon.clone(),
     }
 }
 
@@ -277,18 +284,23 @@ fn blade_row(index: usize) -> Result<Grid> {
 
 fn show_page(index: usize) -> Result<()> {
     let ui = ui();
-    let blade = index.checked_sub(1).map(|b| &BLADES[b]);
+    let blade = index.checked_sub(1).and_then(|b| BLADES.get(b));
+    let (name, about) = match blade {
+        Some(b) => (b.name, b.description),
+        None if index == ABOUT => (settings::ABOUT_NAME, settings::ABOUT_DESCRIPTION),
+        None => (settings::GENERAL_NAME, settings::GENERAL_DESCRIPTION),
+    };
     let content = StackPanel::new()?;
     content.SetSpacing(20.0)?;
     let header = Grid::new()?;
     two_columns(&header)?;
     let texts = StackPanel::new()?;
     texts.SetSpacing(4.0)?;
-    let title = text(blade.map_or(settings::GENERAL_NAME, |b| b.name))?;
+    let title = text(name)?;
     title.SetFontSize(28.0)?;
     title.SetFontWeight(FontWeights::SemiBold()?)?;
     texts.Children()?.Append(&title)?;
-    let description = text(blade.map_or(settings::GENERAL_DESCRIPTION, |b| b.description))?;
+    let description = text(about)?;
     description.SetTextWrapping(TextWrapping::Wrap)?;
     texts.Children()?.Append(&description)?;
     header.Children()?.Append(&texts)?;
@@ -301,6 +313,7 @@ fn show_page(index: usize) -> Result<()> {
     header.Children()?.Append(&icon)?;
     content.Children()?.Append(&header)?;
     match blade {
+        None if index == ABOUT => content.Children()?.Append(&about_cards()?)?,
         None => content.Children()?.Append(&look_card()?)?,
         Some(blade) if ui.settings[index - 1].is_empty() => {
             content.Children()?.Append(&text(&format!("{} has no settings to show.", blade.name))?)?
@@ -566,6 +579,22 @@ fn card(label: &str, control: &FrameworkElement) -> Result<Border> {
     brush.SetOpacity(0.12)?;
     border.SetBackground(&brush)?;
     Ok(border)
+}
+
+/// The version, and the credit with a link to the repository.
+fn about_cards() -> Result<StackPanel> {
+    let cards = StackPanel::new()?;
+    cards.SetSpacing(CARD_SPACING)?;
+    let children = cards.Children()?;
+    children.Append(&card(settings::VERSION_LABEL, &text(settings::VERSION)?.cast()?)?)?;
+    let link = HyperlinkButton::new()?;
+    link.SetContent(&boxed(settings::repository_label())?)?;
+    link.Click(&RoutedEventHandler::new(|_, _| {
+        settings::open_repository();
+        Ok(())
+    }))?;
+    children.Append(&card(settings::ABOUT_CREDIT, &link.cast()?)?)?;
+    Ok(cards)
 }
 
 fn look_card() -> Result<Border> {
