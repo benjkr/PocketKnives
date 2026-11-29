@@ -1,6 +1,6 @@
 [package]
 name = "pocketknives-settings"
-version = "0.1.0"
+version.workspace = true
 description = "PocketKnives Settings, Windows 11 look: a WinUI 3 window in no_std Rust."
 edition.workspace = true
 rust-version.workspace = true

@@ -1,9 +1,12 @@
 ; PocketKnives installer (Inno Setup 6.7+): the runner and blades in one per-user install.
-; installer\build.ps1 builds them into AppSource and passes it on the ISCC command line.
+; installer\build.ps1 builds them into AppSource and passes it, and the suite's version from the
+; root Cargo.toml, on the ISCC command line.
 
-#define AppVersion "0.1.0"
 #ifndef AppSource
   #error Pass /DAppSource=<staged app folder> (installer\build.ps1 does this).
+#endif
+#ifndef AppVersion
+  #error Pass /DAppVersion=<version> (installer\build.ps1 does this).
 #endif
 
 #define AppName "PocketKnives"

@@ -9,12 +9,16 @@ use core::cell::{Cell, OnceCell, RefCell};
 use core::ptr::{null, null_mut};
 use pk::wide::to_wide;
 use runner::{
-    CONTROL_LOCAL_X, FRAME_WIDTH, MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, NativeLayout, PAGE_HOST_X, PAGE_HOST_Y, PAGE_LOCAL_X, PAGE_LOCAL_Y,
-    PICTURE_GAP, PICTURE_HEIGHT, PICTURE_SIZE, PICTURE_WIDTH, PageSize, ROW_HEIGHT, ROW_STEP, hotkey_box, hotkey_value, measure_blade_page,
+    ABOUT_LINE_STEP, ABOUT_PAGE, CONTROL_LOCAL_X, FRAME_WIDTH, LIST_ROW_HEIGHT, LIST_WIDTH, LIST_X, MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH,
+    NativeLayout, PAGE_HOST_X, PAGE_HOST_Y, PAGE_LOCAL_X, PAGE_LOCAL_Y, PICTURE_GAP, PICTURE_HEIGHT, PICTURE_SIZE, PICTURE_WIDTH, PageSize,
+    ROW_HEIGHT, ROW_STEP, hotkey_box, hotkey_value, measure_blade_page,
 };
 use runner_core::Result;
 use runner_core::blade_settings::{self, Kind, Setting};
-use runner_core::settings::{BLADES, BLADES_LABEL, GENERAL_DESCRIPTION, GENERAL_NAME, LOOK_LABEL, LOOK_NAMES, Look, Startup, Suite, TITLE};
+use runner_core::settings::{
+    ABOUT_CREDIT, ABOUT_DESCRIPTION, ABOUT_NAME, BLADES, BLADES_LABEL, GENERAL_DESCRIPTION, GENERAL_NAME, LOOK_LABEL, LOOK_NAMES, Look,
+    Startup, Suite, TITLE, open_repository, repository_label, version_line,
+};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -22,10 +26,11 @@ use windows_sys::Win32::Graphics::Gdi::{
     DFCS_FLAT, DeleteDC, DeleteObject, DrawFrameControl, FillRect, GetSysColorBrush, HFONT, MapWindowPoints, SelectObject,
 };
 use windows_sys::Win32::UI::Controls::{
-    HIMAGELIST, HKM_GETHOTKEY, HKM_SETHOTKEY, HKM_SETRULES, ICC_LISTVIEW_CLASSES, ILC_COLOR24, ILC_COLOR32, INITCOMMONCONTROLSEX,
-    ImageList_Add, ImageList_Create, ImageList_Destroy, ImageList_ReplaceIcon, InitCommonControlsEx, LVCF_WIDTH, LVCOLUMNW, LVIF_IMAGE,
-    LVIF_TEXT, LVITEMW, LVM_GETITEMSTATE, LVM_INSERTCOLUMNW, LVM_INSERTITEMW, LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETIMAGELIST,
-    LVM_SETITEMSTATE, LVN_ITEMCHANGED, NMHDR, NMLISTVIEW, SetScrollInfo, SetWindowTheme, ShowScrollBar,
+    HIMAGELIST, HKM_GETHOTKEY, HKM_SETHOTKEY, HKM_SETRULES, ICC_LINK_CLASS, ICC_LISTVIEW_CLASSES, ILC_COLOR24, ILC_COLOR32,
+    INITCOMMONCONTROLSEX, ImageList_Add, ImageList_Create, ImageList_Destroy, ImageList_ReplaceIcon, InitCommonControlsEx, LVCF_WIDTH,
+    LVCOLUMNW, LVIF_IMAGE, LVIF_TEXT, LVITEMW, LVM_GETITEMSTATE, LVM_INSERTCOLUMNW, LVM_INSERTITEMW, LVM_SETEXTENDEDLISTVIEWSTYLE,
+    LVM_SETIMAGELIST, LVM_SETITEMSTATE, LVN_ITEMCHANGED, NM_CLICK, NM_RETURN, NMHDR, NMLISTVIEW, SetScrollInfo, SetWindowTheme,
+    ShowScrollBar,
 };
 use windows_sys::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForSystem, SystemParametersInfoForDpi};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
@@ -47,7 +52,9 @@ const CANCEL_ID: usize = 2;
 const APPLY_ID: usize = 3;
 const LOOK_ID: usize = 100;
 const FIRST_SETTING_ID: usize = 200;
-const PAGES: usize = BLADES.len() + 1;
+/// General, the blades, then About.
+const PAGES: usize = BLADES.len() + 2;
+const ABOUT: usize = BLADES.len() + 1;
 
 // Styles and states as winuser.h and commctrl.h spell them.
 const BS_DEFPUSHBUTTON: u32 = 0x1;
@@ -113,6 +120,8 @@ struct Native {
     icon_list: Cell<HIMAGELIST>,
     general_list: Cell<HWND>,
     blade_list: Cell<HWND>,
+    about_list: Cell<HWND>,
+    about_link: Cell<HWND>,
     hint_label: Cell<HWND>,
     page_host: Cell<HWND>,
     apply_button: Cell<HWND>,
@@ -186,6 +195,8 @@ pub fn open(suite: &'static Suite, look: Look) -> Result<()> {
         icon_list: Cell::new(0),
         general_list: Cell::new(null_mut()),
         blade_list: Cell::new(null_mut()),
+        about_list: Cell::new(null_mut()),
+        about_link: Cell::new(null_mut()),
         hint_label: Cell::new(null_mut()),
         page_host: Cell::new(null_mut()),
         apply_button: Cell::new(null_mut()),
@@ -227,9 +238,10 @@ pub fn close_window() {
     };
     unsafe {
         if !s.window.get().is_null() {
-            // Both lists use the same small images. Detach them before destroying either list.
-            SendMessageW(s.general_list.get(), LVM_SETIMAGELIST, LVSIL_SMALL, 0);
-            SendMessageW(s.blade_list.get(), LVM_SETIMAGELIST, LVSIL_SMALL, 0);
+            // The lists share the same small images. Detach them before destroying any list.
+            for list in [s.general_list.get(), s.blade_list.get(), s.about_list.get()] {
+                SendMessageW(list, LVM_SETIMAGELIST, LVSIL_SMALL, 0);
+            }
             DestroyWindow(s.window.get());
         }
         if s.icon_list.get() != 0 {
@@ -261,7 +273,7 @@ impl Native {
     }
 
     fn build(&self, asked: blade_settings::Asked) -> Result<()> {
-        let controls = INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES };
+        let controls = INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES | ICC_LINK_CLASS };
         unsafe { InitCommonControlsEx(&controls) };
         self.create_fonts();
 
@@ -311,7 +323,7 @@ impl Native {
             self.add_row_icon(self.own(win::file_icon(&self.suite.blade_icon(blade), size)));
         }
 
-        let general_list = self.create_list(8, 8, 156, 28, false)?;
+        let general_list = self.create_list(LIST_X, 8, LIST_WIDTH, LIST_ROW_HEIGHT, false)?;
         self.general_list.set(general_list);
         add_row(general_list, 0, GENERAL_NAME, 0, 0);
         self.control("STATIC", BLADES_LABEL, 0, (8, 46, 156, 18), 0, true, 0)?;
@@ -323,6 +335,10 @@ impl Native {
         }
         let hint = self.control("STATIC", "Checked blades start when you sign in.", 0, (8, 198, 156, 36), 0, false, 0)?;
         self.hint_label.set(hint);
+        // Placed with the layout below, level with the buttons.
+        let about_list = self.create_list(LIST_X, 0, LIST_WIDTH, LIST_ROW_HEIGHT, false)?;
+        self.about_list.set(about_list);
+        add_row(about_list, 0, ABOUT_NAME, 0, 0);
 
         self.page_title.set(self.control("STATIC", "", 0, (178, 8, 332, 18), 0, true, 0)?);
         self.description.set(self.control("STATIC", "", 0, (178, 28, 330, 38), 0, false, 0)?);
@@ -357,6 +373,7 @@ impl Native {
         }
         send(look_choice, CB_SETCURSEL, self.look.index(), 0);
         self.page_controls.borrow_mut()[0].extend([look_label, look_choice]);
+        self.build_about_page()?;
         let mut pages = Vec::new();
         for page in asked.answers() {
             pages.push(page?);
@@ -376,6 +393,7 @@ impl Native {
             page_sizes[i + 1] = measure_blade_page(settings, &has_pics);
             loaded_pictures.push(pics);
         }
+        page_sizes[ABOUT] = ABOUT_PAGE;
         let dpi = self.dpi.max(96) as i64;
         let work_client = runner_core::work_area(self.dpi).map(|(w, h)| {
             let nc_w_logical = (nc_width as i64 * 96 + dpi - 1) / dpi;
@@ -397,6 +415,15 @@ impl Native {
             );
             SetWindowPos(blade_list, null_mut(), self.scale(8), self.scale(64), self.scale(156), self.scale(layout.blade_list_height), SWP_NOZORDER | SWP_NOACTIVATE);
             SetWindowPos(hint, null_mut(), self.scale(8), self.scale(layout.hint_y), self.scale(156), self.scale(36), SWP_NOZORDER | SWP_NOACTIVATE);
+            SetWindowPos(
+                about_list,
+                null_mut(),
+                self.scale(LIST_X),
+                self.scale(layout.about_y),
+                self.scale(LIST_WIDTH),
+                self.scale(LIST_ROW_HEIGHT),
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
             SetWindowPos(
                 self.description.get(),
                 null_mut(),
@@ -435,6 +462,18 @@ impl Native {
         unsafe { EnableWindow(apply, 0) };
         set_state(general_list, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
         self.show_page(0);
+        Ok(())
+    }
+
+    /// The version, the credit and a link to the repository.
+    fn build_about_page(&self) -> Result<()> {
+        let line = |i: i32| PAGE_LOCAL_Y + i * ABOUT_LINE_STEP;
+        let version = self.page_control("STATIC", &version_line(), 0, (PAGE_LOCAL_X, line(0), 330, 18), 0, false, 0)?;
+        let credit = self.page_control("STATIC", ABOUT_CREDIT, 0, (PAGE_LOCAL_X, line(1), 330, 18), 0, false, 0)?;
+        let text = format!("<a>{}</a>", repository_label());
+        let link = self.page_control("SysLink", &text, WS_TABSTOP, (PAGE_LOCAL_X, line(2), 330, 18), 0, false, 0)?;
+        self.about_link.set(link);
+        self.page_controls.borrow_mut()[ABOUT].extend([version, credit, link]);
         Ok(())
     }
 
@@ -801,9 +840,12 @@ impl Native {
 
     fn show_page(&self, page: usize) {
         self.scroll_to(0);
-        let blade = page.checked_sub(1).map(|i| &BLADES[i]);
-        let title = blade.map_or(GENERAL_NAME, |b| b.name);
-        let description = blade.map_or(GENERAL_DESCRIPTION, |b| b.description);
+        let blade = page.checked_sub(1).and_then(|i| BLADES.get(i));
+        let (title, description) = match blade {
+            Some(b) => (b.name, b.description),
+            None if page == ABOUT => (ABOUT_NAME, ABOUT_DESCRIPTION),
+            None => (GENERAL_NAME, GENERAL_DESCRIPTION),
+        };
         unsafe {
             SetWindowTextW(self.page_title.get(), to_wide(title).as_ptr());
             SetWindowTextW(self.description.get(), to_wide(description).as_ptr());
@@ -996,21 +1038,33 @@ impl Native {
         Ok(())
     }
 
-    /// A `WM_NOTIFY`: a list row's selection or check box changed. False for anything else.
+    /// A `WM_NOTIFY`: a list row's selection or check box changed, or the About link was
+    /// followed. False for anything else.
     fn item_changed(&self, header: &NMHDR) -> bool {
-        let (general, blades) = (self.general_list.get(), self.blade_list.get());
+        if header.hwndFrom == self.about_link.get() && matches!(header.code, NM_CLICK | NM_RETURN) {
+            open_repository();
+            return true;
+        }
         if header.code != LVN_ITEMCHANGED {
             return false;
         }
         // An LVN_ITEMCHANGED header starts an NMLISTVIEW.
         let change = unsafe { &*(header as *const NMHDR).cast::<NMLISTVIEW>() };
-        if change.iItem < 0 || (header.hwndFrom != general && header.hwndFrom != blades) {
+        let lists = [self.general_list.get(), self.blade_list.get(), self.about_list.get()];
+        let Some(list) = lists.iter().position(|&l| l == header.hwndFrom).filter(|_| change.iItem >= 0) else {
             return false;
-        }
+        };
         if change.uNewState & LVIS_SELECTED != 0 && change.uOldState & LVIS_SELECTED == 0 {
-            let is_general = header.hwndFrom == general;
-            set_state(if is_general { blades } else { general }, usize::MAX, 0, LVIS_SELECTED | LVIS_FOCUSED);
-            self.show_page(if is_general { 0 } else { change.iItem as usize + 1 });
+            for (i, &other) in lists.iter().enumerate() {
+                if i != list {
+                    set_state(other, usize::MAX, 0, LVIS_SELECTED | LVIS_FOCUSED);
+                }
+            }
+            self.show_page(match list {
+                0 => 0,
+                1 => change.iItem as usize + 1,
+                _ => ABOUT,
+            });
         }
         if (change.uNewState ^ change.uOldState) & LVIS_STATEIMAGEMASK != 0 {
             self.update_apply();
@@ -1123,7 +1177,8 @@ unsafe extern "system" fn window_procedure(window: HWND, message: u32, wparam: W
 
 unsafe extern "system" fn page_procedure(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match message {
-        WM_COMMAND | WM_CTLCOLORSTATIC => {
+        // The About link's WM_NOTIFY too: the window handles them all.
+        WM_COMMAND | WM_CTLCOLORSTATIC | WM_NOTIFY => {
             let parent = unsafe { GetParent(window) };
             if !parent.is_null() {
                 return send(parent, message, wparam, lparam);

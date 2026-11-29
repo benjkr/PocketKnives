@@ -1,6 +1,6 @@
 [package]
 name = "pocketknives-runner"
-version = "1.0.0"
+version.workspace = true
 description = "pk.exe, the PocketKnives runner: the suite's tray icon and its XP and Windows 10 settings window."
 edition.workspace = true
 rust-version.workspace = true

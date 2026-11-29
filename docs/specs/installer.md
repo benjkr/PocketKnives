@@ -4,8 +4,9 @@ What it does now. Keep it current in the same change, and lean.
 
 - **One per-user installer for the runner and every blade**: `installer/build.ps1` builds them from this
   checkout and wraps them with Inno Setup 6.7+ (`winget install JRSoftware.InnoSetup`) into
-  `dist/PocketKnives-Setup-<version>.exe`. The version is `AppVersion` in
-  `installer/PocketKnives.iss`. It builds into `installer/obj` only: it stops nothing and writes
+  `dist/PocketKnives-Setup-<version>.exe`. The version is the suite's:
+  `version` under `[workspace.package]` in the root `Cargo.toml`, which the runner and both
+  settings windows share (About shows it); `build.ps1` passes it to Inno Setup. It builds into `installer/obj` only: it stops nothing and writes
   nothing to the blades' folders (SnipSnap through `build.bat <dir>`). The Windows App SDK
   packages for the Windows 11 settings app are downloaded from nuget.org on the first build,
   checked against their pinned SHA-512 and cached in `%TEMP%\pocketknives-winappsdk`
@@ -38,15 +39,15 @@ What it does now. Keep it current in the same change, and lean.
 
 ## Releases
 
-- `installer/release.ps1` releases `origin/master` as `v<AppVersion>`, locally (when to, and who
+- `installer/release.ps1` releases `origin/master` as `v<version>`, locally (when to, and who
   says so: [pull requests](../working/pull-requests.md#releases-when-the-user-wants-one)). It
   refuses if that tag exists on either side.
 - **Build** (no arguments): checks what must be true before anything public (README says
   unsigned; QuickTooth's icon credit), builds `build.ps1` in a clean detached checkout of that
   commit in `%TEMP%\pocketknives-release`, removed afterwards, and writes
-  `dist\release\v<AppVersion>\`: the installer, picked by its exact name, `notes.md` (each
+  `dist\release\v<version>\`: the installer, picked by its exact name, `notes.md` (each
   blade's version, the PRs merged since the last `v*` tag, how to install, the SmartScreen
   warning, SHA-256) and `commit`.
 - **`-Publish`**: refuses if `master` moved since that build. Tags the commit (annotated), pushes
   the tag and creates a draft GitHub release with that installer and notes (`gh`). The draft is
-  published on GitHub or with `gh release edit v<AppVersion> --draft=false`.
+  published on GitHub or with `gh release edit v<version> --draft=false`.

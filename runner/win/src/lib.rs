@@ -164,6 +164,18 @@ pub const PICTURE_GAP: i32 = 6;
 pub const PICTURE_SIZE: i32 = 24;
 pub const FRAME_WIDTH: i32 = 2;
 pub const SCROLLBAR_RESERVE: i32 = 24;
+/// A one-row list's height (General, About); its bottom lines up with the buttons' (24 high).
+pub const LIST_ROW_HEIGHT: i32 = 28;
+pub const LIST_X: i32 = 8;
+pub const LIST_WIDTH: i32 = 156;
+
+/// The About page's lines, `ABOUT_LINE_STEP` apart, inside `page_host`.
+pub const ABOUT_LINE_STEP: i32 = 22;
+pub const ABOUT_LINES: i32 = 3;
+
+/// The About page's content area inside `page_host` (96-DPI pixels).
+pub const ABOUT_PAGE: PageSize =
+    PageSize { width: PAGE_LOCAL_X + 330, height: PAGE_LOCAL_Y + ABOUT_LINES * ABOUT_LINE_STEP + PAGE_BOTTOM_PAD };
 
 /// A page's required content area inside `page_host` (96-DPI pixels).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -207,6 +219,8 @@ pub struct NativeLayout {
     pub page_host_height: i32,
     pub blade_list_height: i32,
     pub hint_y: i32,
+    /// The About row, bottom left, level with the buttons.
+    pub about_y: i32,
     pub button_y: i32,
     pub page_icon_x: i32,
     pub description_width: i32,
@@ -234,8 +248,9 @@ impl NativeLayout {
             client_height,
             page_host_width,
             page_host_height,
-            blade_list_height: client_height - 134,
-            hint_y: client_height - 64,
+            blade_list_height: client_height - 144,
+            hint_y: client_height - 74,
+            about_y: client_height - BUTTON_ROW_FROM_BOTTOM - (LIST_ROW_HEIGHT - 24),
             button_y: client_height - BUTTON_ROW_FROM_BOTTOM,
             page_icon_x,
             description_width: page_icon_x - 192,
@@ -322,7 +337,12 @@ mod tests {
         ];
         let base = NativeLayout::compute(&small, Some((1920, 1000)));
         assert_eq!((base.client_width, base.client_height), (564, 262));
-        assert_eq!((base.blade_list_height, base.hint_y, base.button_y), (128, 198, 230));
+        assert_eq!((base.blade_list_height, base.hint_y, base.button_y), (118, 188, 230));
+        // About ends level with the buttons, below the hint.
+        assert_eq!(base.about_y, 226);
+        assert_eq!(base.about_y + LIST_ROW_HEIGHT, base.button_y + 24);
+        assert!(base.hint_y + 36 <= base.about_y);
+        assert_eq!(NativeLayout::compute(&[ABOUT_PAGE], Some((1920, 1000))).client_height, 262);
         assert_eq!((base.page_icon_x, base.description_width, base.ok_x, base.cancel_x, base.apply_x), (522, 330, 322, 402, 482));
 
         // SnipSnap's 7 settings (6 hotkeys + 1 toggle) grow the window cleanly above the buttons.

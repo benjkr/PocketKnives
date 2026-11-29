@@ -113,7 +113,8 @@ pub mod Microsoft {
             pub LightBlue: unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::UI::Color) -> windows_core::HRESULT,
             pub LightCoral: unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::UI::Color) -> windows_core::HRESULT,
             pub LightCyan: unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::UI::Color) -> windows_core::HRESULT,
-            pub LightGoldenrodYellow: unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::UI::Color) -> windows_core::HRESULT,
+            pub LightGoldenrodYellow:
+                unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::UI::Color) -> windows_core::HRESULT,
             pub LightGreen: unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::UI::Color) -> windows_core::HRESULT,
             pub LightGray: unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::UI::Color) -> windows_core::HRESULT,
             pub LightPink: unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::UI::Color) -> windows_core::HRESULT,
@@ -309,7 +310,8 @@ pub mod Microsoft {
             #[doc(hidden)]
             pub struct IFontWeightsStatics_Vtbl {
                 pub base__: windows_core::IInspectable_Vtbl,
-                pub Black: unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::UI::Text::FontWeight) -> windows_core::HRESULT,
+                pub Black:
+                    unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::UI::Text::FontWeight) -> windows_core::HRESULT,
                 pub Bold: unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::UI::Text::FontWeight) -> windows_core::HRESULT,
                 pub ExtraBlack:
                     unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::UI::Text::FontWeight) -> windows_core::HRESULT,
@@ -317,9 +319,12 @@ pub mod Microsoft {
                     unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::UI::Text::FontWeight) -> windows_core::HRESULT,
                 pub ExtraLight:
                     unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::UI::Text::FontWeight) -> windows_core::HRESULT,
-                pub Light: unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::UI::Text::FontWeight) -> windows_core::HRESULT,
-                pub Medium: unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::UI::Text::FontWeight) -> windows_core::HRESULT,
-                pub Normal: unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::UI::Text::FontWeight) -> windows_core::HRESULT,
+                pub Light:
+                    unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::UI::Text::FontWeight) -> windows_core::HRESULT,
+                pub Medium:
+                    unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::UI::Text::FontWeight) -> windows_core::HRESULT,
+                pub Normal:
+                    unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::UI::Text::FontWeight) -> windows_core::HRESULT,
                 pub SemiBold:
                     unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::UI::Text::FontWeight) -> windows_core::HRESULT,
                 pub SemiLight:
@@ -410,7 +415,8 @@ pub mod Microsoft {
                 pub Destroy: unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
                 pub Hide: unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
                 pub Move: unsafe extern "system" fn(*mut core::ffi::c_void, pk_windows::Graphics::PointInt32) -> windows_core::HRESULT,
-                pub MoveAndResize: unsafe extern "system" fn(*mut core::ffi::c_void, pk_windows::Graphics::RectInt32) -> windows_core::HRESULT,
+                pub MoveAndResize:
+                    unsafe extern "system" fn(*mut core::ffi::c_void, pk_windows::Graphics::RectInt32) -> windows_core::HRESULT,
                 MoveAndResizeRelativeToDisplayArea: usize,
                 pub Resize: unsafe extern "system" fn(*mut core::ffi::c_void, pk_windows::Graphics::SizeInt32) -> windows_core::HRESULT,
                 pub SetIcon: unsafe extern "system" fn(*mut core::ffi::c_void, *mut core::ffi::c_void) -> windows_core::HRESULT,
@@ -440,7 +446,8 @@ pub mod Microsoft {
                 pub MoveInZOrderAtBottom: unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
                 pub MoveInZOrderAtTop: unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
                 MoveInZOrderBelow: usize,
-                pub ResizeClient: unsafe extern "system" fn(*mut core::ffi::c_void, pk_windows::Graphics::SizeInt32) -> windows_core::HRESULT,
+                pub ResizeClient:
+                    unsafe extern "system" fn(*mut core::ffi::c_void, pk_windows::Graphics::SizeInt32) -> windows_core::HRESULT,
                 pub ShowOnceWithRequestedStartupState: unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
             }
             windows_core::imp::define_interface!(IAppWindow3, IAppWindow3_Vtbl, 0x2f260cea_193d_5dd6_a904_d7649a608d2f);
@@ -1536,7 +1543,8 @@ pub mod Microsoft {
             #[doc(hidden)]
             pub struct IUIElement_Vtbl {
                 pub base__: windows_core::IInspectable_Vtbl,
-                pub DesiredSize: unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::Foundation::Size) -> windows_core::HRESULT,
+                pub DesiredSize:
+                    unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::Foundation::Size) -> windows_core::HRESULT,
                 pub AllowDrop: unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_core::HRESULT,
                 pub SetAllowDrop: unsafe extern "system" fn(*mut core::ffi::c_void, bool) -> windows_core::HRESULT,
                 pub Opacity: unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
@@ -1557,7 +1565,8 @@ pub mod Microsoft {
                 pub SetIsHitTestVisible: unsafe extern "system" fn(*mut core::ffi::c_void, bool) -> windows_core::HRESULT,
                 Visibility: usize,
                 SetVisibility: usize,
-                pub RenderSize: unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::Foundation::Size) -> windows_core::HRESULT,
+                pub RenderSize:
+                    unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::Foundation::Size) -> windows_core::HRESULT,
                 pub UseLayoutRounding: unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_core::HRESULT,
                 pub SetUseLayoutRounding: unsafe extern "system" fn(*mut core::ffi::c_void, bool) -> windows_core::HRESULT,
                 Transitions: usize,
@@ -2000,7 +2009,8 @@ pub mod Microsoft {
                 pub base__: windows_core::IInspectable_Vtbl,
                 pub Duration:
                     unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::Foundation::TimeSpan) -> windows_core::HRESULT,
-                pub SetDuration: unsafe extern "system" fn(*mut core::ffi::c_void, pk_windows::Foundation::TimeSpan) -> windows_core::HRESULT,
+                pub SetDuration:
+                    unsafe extern "system" fn(*mut core::ffi::c_void, pk_windows::Foundation::TimeSpan) -> windows_core::HRESULT,
                 Components: usize,
                 SetComponents: usize,
             }
@@ -5240,6 +5250,328 @@ pub mod Microsoft {
                 }
                 unsafe impl Send for Grid {}
                 unsafe impl Sync for Grid {}
+                #[repr(transparent)]
+                #[derive(Clone, Debug, Eq, PartialEq)]
+                pub struct HyperlinkButton(windows_core::IUnknown);
+                windows_core::imp::interface_hierarchy!(HyperlinkButton, windows_core::IUnknown, windows_core::IInspectable);
+                windows_core::imp::required_hierarchy!(
+                    HyperlinkButton,
+                    super::super::Composition::IAnimationObject,
+                    super::super::Composition::IVisualElement,
+                    super::super::Composition::IVisualElement2,
+                    Primitives::ButtonBase,
+                    ContentControl,
+                    Control,
+                    super::FrameworkElement,
+                    super::UIElement,
+                    super::DependencyObject
+                );
+                impl HyperlinkButton {
+                    pub fn Click<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<super::RoutedEventHandler>,
+                    {
+                        let this = &windows_core::Interface::cast::<Primitives::IButtonBase>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).Click)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub fn SetContent<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<windows_core::IInspectable>,
+                    {
+                        let this = &windows_core::Interface::cast::<IContentControl>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetContent)(windows_core::Interface::as_raw(this), value.param().abi())
+                                .ok()
+                        }
+                    }
+                    pub fn SetFontSize(&self, value: f64) -> windows_core::Result<()> {
+                        let this = &windows_core::Interface::cast::<IControl>(self)?;
+                        unsafe { (windows_core::Interface::vtable(this).SetFontSize)(windows_core::Interface::as_raw(this), value).ok() }
+                    }
+                    pub fn SetFontWeight(&self, value: pk_windows::UI::Text::FontWeight) -> windows_core::Result<()> {
+                        let this = &windows_core::Interface::cast::<IControl>(self)?;
+                        unsafe { (windows_core::Interface::vtable(this).SetFontWeight)(windows_core::Interface::as_raw(this), value).ok() }
+                    }
+                    pub fn SetPadding(&self, value: super::Thickness) -> windows_core::Result<()> {
+                        let this = &windows_core::Interface::cast::<IControl>(self)?;
+                        unsafe { (windows_core::Interface::vtable(this).SetPadding)(windows_core::Interface::as_raw(this), value).ok() }
+                    }
+                    pub fn SetHorizontalContentAlignment(&self, value: super::HorizontalAlignment) -> windows_core::Result<()> {
+                        let this = &windows_core::Interface::cast::<IControl>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetHorizontalContentAlignment)(
+                                windows_core::Interface::as_raw(this),
+                                value,
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn SetBackground<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::Media::Brush>,
+                    {
+                        let this = &windows_core::Interface::cast::<IControl>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetBackground)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn SetBorderThickness(&self, value: super::Thickness) -> windows_core::Result<()> {
+                        let this = &windows_core::Interface::cast::<IControl>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetBorderThickness)(windows_core::Interface::as_raw(this), value).ok()
+                        }
+                    }
+                    pub fn SetBorderBrush<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::Media::Brush>,
+                    {
+                        let this = &windows_core::Interface::cast::<IControl>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetBorderBrush)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn CornerRadius(&self) -> windows_core::Result<super::CornerRadius> {
+                        let this = &windows_core::Interface::cast::<IControl>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).CornerRadius)(windows_core::Interface::as_raw(this), &mut result__)
+                                .map(|| result__)
+                        }
+                    }
+                    pub fn SetCornerRadius(&self, value: super::CornerRadius) -> windows_core::Result<()> {
+                        let this = &windows_core::Interface::cast::<IControl>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetCornerRadius)(windows_core::Interface::as_raw(this), value).ok()
+                        }
+                    }
+                    pub fn Resources(&self) -> windows_core::Result<super::ResourceDictionary> {
+                        let this = &windows_core::Interface::cast::<super::IFrameworkElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).Resources)(windows_core::Interface::as_raw(this), &mut result__)
+                                .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn SetResources<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::ResourceDictionary>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IFrameworkElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetResources)(windows_core::Interface::as_raw(this), value.param().abi())
+                                .ok()
+                        }
+                    }
+                    pub fn Width(&self) -> windows_core::Result<f64> {
+                        let this = &windows_core::Interface::cast::<super::IFrameworkElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).Width)(windows_core::Interface::as_raw(this), &mut result__)
+                                .map(|| result__)
+                        }
+                    }
+                    pub fn SetWidth(&self, value: f64) -> windows_core::Result<()> {
+                        let this = &windows_core::Interface::cast::<super::IFrameworkElement>(self)?;
+                        unsafe { (windows_core::Interface::vtable(this).SetWidth)(windows_core::Interface::as_raw(this), value).ok() }
+                    }
+                    pub fn Height(&self) -> windows_core::Result<f64> {
+                        let this = &windows_core::Interface::cast::<super::IFrameworkElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).Height)(windows_core::Interface::as_raw(this), &mut result__)
+                                .map(|| result__)
+                        }
+                    }
+                    pub fn SetHeight(&self, value: f64) -> windows_core::Result<()> {
+                        let this = &windows_core::Interface::cast::<super::IFrameworkElement>(self)?;
+                        unsafe { (windows_core::Interface::vtable(this).SetHeight)(windows_core::Interface::as_raw(this), value).ok() }
+                    }
+                    pub fn SetMinWidth(&self, value: f64) -> windows_core::Result<()> {
+                        let this = &windows_core::Interface::cast::<super::IFrameworkElement>(self)?;
+                        unsafe { (windows_core::Interface::vtable(this).SetMinWidth)(windows_core::Interface::as_raw(this), value).ok() }
+                    }
+                    pub fn HorizontalAlignment(&self) -> windows_core::Result<super::HorizontalAlignment> {
+                        let this = &windows_core::Interface::cast::<super::IFrameworkElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).HorizontalAlignment)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub fn SetHorizontalAlignment(&self, value: super::HorizontalAlignment) -> windows_core::Result<()> {
+                        let this = &windows_core::Interface::cast::<super::IFrameworkElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetHorizontalAlignment)(windows_core::Interface::as_raw(this), value)
+                                .ok()
+                        }
+                    }
+                    pub fn VerticalAlignment(&self) -> windows_core::Result<super::VerticalAlignment> {
+                        let this = &windows_core::Interface::cast::<super::IFrameworkElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).VerticalAlignment)(windows_core::Interface::as_raw(this), &mut result__)
+                                .map(|| result__)
+                        }
+                    }
+                    pub fn SetVerticalAlignment(&self, value: super::VerticalAlignment) -> windows_core::Result<()> {
+                        let this = &windows_core::Interface::cast::<super::IFrameworkElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetVerticalAlignment)(windows_core::Interface::as_raw(this), value).ok()
+                        }
+                    }
+                    pub fn SetMargin(&self, value: super::Thickness) -> windows_core::Result<()> {
+                        let this = &windows_core::Interface::cast::<super::IFrameworkElement>(self)?;
+                        unsafe { (windows_core::Interface::vtable(this).SetMargin)(windows_core::Interface::as_raw(this), value).ok() }
+                    }
+                    pub fn SetName(&self, value: &windows_core::HSTRING) -> windows_core::Result<()> {
+                        let this = &windows_core::Interface::cast::<super::IFrameworkElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetName)(
+                                windows_core::Interface::as_raw(this),
+                                core::mem::transmute_copy(value),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn Parent(&self) -> windows_core::Result<super::DependencyObject> {
+                        let this = &windows_core::Interface::cast::<super::IFrameworkElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).Parent)(windows_core::Interface::as_raw(this), &mut result__)
+                                .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn Loaded<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<super::RoutedEventHandler>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IFrameworkElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).Loaded)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub fn new() -> windows_core::Result<HyperlinkButton> {
+                        Self::IHyperlinkButtonFactory(|this| unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).CreateInstance)(
+                                windows_core::Interface::as_raw(this),
+                                core::ptr::null_mut(),
+                                &mut core::ptr::null_mut(),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        })
+                    }
+                    pub fn SetOpacity(&self, value: f64) -> windows_core::Result<()> {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe { (windows_core::Interface::vtable(this).SetOpacity)(windows_core::Interface::as_raw(this), value).ok() }
+                    }
+                    pub fn SetIsHitTestVisible(&self, value: bool) -> windows_core::Result<()> {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetIsHitTestVisible)(windows_core::Interface::as_raw(this), value).ok()
+                        }
+                    }
+                    pub fn SetTranslation(&self, value: windows_numerics::Vector3) -> windows_core::Result<()> {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe { (windows_core::Interface::vtable(this).SetTranslation)(windows_core::Interface::as_raw(this), value).ok() }
+                    }
+                    pub fn SetTranslationTransition<P0>(&self, value: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::Vector3Transition>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).SetTranslationTransition)(
+                                windows_core::Interface::as_raw(this),
+                                value.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn LostFocus<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                    where
+                        P0: windows_core::Param<super::RoutedEventHandler>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).LostFocus)(
+                                windows_core::Interface::as_raw(this),
+                                handler.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub fn AddHandler<P0, P1>(&self, routedevent: P0, handler: P1, handledeventstoo: bool) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::RoutedEvent>,
+                        P1: windows_core::Param<windows_core::IInspectable>,
+                    {
+                        let this = &windows_core::Interface::cast::<super::IUIElement>(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).AddHandler)(
+                                windows_core::Interface::as_raw(this),
+                                routedevent.param().abi(),
+                                handler.param().abi(),
+                                handledeventstoo,
+                            )
+                            .ok()
+                        }
+                    }
+                    fn IHyperlinkButtonFactory<R, F: FnOnce(&IHyperlinkButtonFactory) -> windows_core::Result<R>>(
+                        callback: F,
+                    ) -> windows_core::Result<R> {
+                        static SHARED: windows_core::imp::FactoryCache<HyperlinkButton, IHyperlinkButtonFactory> =
+                            windows_core::imp::FactoryCache::new();
+                        SHARED.call(callback)
+                    }
+                    fn IHyperlinkButtonStatics<R, F: FnOnce(&IHyperlinkButtonStatics) -> windows_core::Result<R>>(
+                        callback: F,
+                    ) -> windows_core::Result<R> {
+                        static SHARED: windows_core::imp::FactoryCache<HyperlinkButton, IHyperlinkButtonStatics> =
+                            windows_core::imp::FactoryCache::new();
+                        SHARED.call(callback)
+                    }
+                }
+                impl windows_core::RuntimeType for HyperlinkButton {
+                    const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::for_class::<Self, IHyperlinkButton>();
+                }
+                unsafe impl windows_core::Interface for HyperlinkButton {
+                    type Vtable = <IHyperlinkButton as windows_core::Interface>::Vtable;
+                    const IID: windows_core::GUID = <IHyperlinkButton as windows_core::Interface>::IID;
+                }
+                impl windows_core::RuntimeName for HyperlinkButton {
+                    const NAME: &'static str = "Microsoft.UI.Xaml.Controls.HyperlinkButton";
+                }
+                unsafe impl Send for HyperlinkButton {}
+                unsafe impl Sync for HyperlinkButton {}
                 windows_core::imp::define_interface!(IBitmapIcon, IBitmapIcon_Vtbl, 0xc370bc29_805b_5bad_b615_ec640e579dbb);
                 impl windows_core::RuntimeType for IBitmapIcon {
                     const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::for_interface::<Self>();
@@ -5904,6 +6236,52 @@ pub mod Microsoft {
                         unsafe extern "system" fn(*mut core::ffi::c_void, *mut core::ffi::c_void, *mut i32) -> windows_core::HRESULT,
                     pub SetColumnSpan:
                         unsafe extern "system" fn(*mut core::ffi::c_void, *mut core::ffi::c_void, i32) -> windows_core::HRESULT,
+                }
+                windows_core::imp::define_interface!(IHyperlinkButton, IHyperlinkButton_Vtbl, 0x6dbee605_8df0_50cc_9a42_250eb138f0c6);
+                impl windows_core::RuntimeType for IHyperlinkButton {
+                    const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::for_interface::<Self>();
+                }
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct IHyperlinkButton_Vtbl {
+                    pub base__: windows_core::IInspectable_Vtbl,
+                    pub NavigateUri:
+                        unsafe extern "system" fn(*mut core::ffi::c_void, *mut *mut core::ffi::c_void) -> windows_core::HRESULT,
+                    pub SetNavigateUri: unsafe extern "system" fn(*mut core::ffi::c_void, *mut core::ffi::c_void) -> windows_core::HRESULT,
+                }
+                windows_core::imp::define_interface!(
+                    IHyperlinkButtonFactory,
+                    IHyperlinkButtonFactory_Vtbl,
+                    0x01f775ea_c5ed_514a_a23d_89c494a8f09d
+                );
+                impl windows_core::RuntimeType for IHyperlinkButtonFactory {
+                    const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::for_interface::<Self>();
+                }
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct IHyperlinkButtonFactory_Vtbl {
+                    pub base__: windows_core::IInspectable_Vtbl,
+                    pub CreateInstance: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    ) -> windows_core::HRESULT,
+                }
+                windows_core::imp::define_interface!(
+                    IHyperlinkButtonStatics,
+                    IHyperlinkButtonStatics_Vtbl,
+                    0xab5c7b77_7c4c_5b26_9c7c_763f8d95258e
+                );
+                impl windows_core::RuntimeType for IHyperlinkButtonStatics {
+                    const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::for_interface::<Self>();
+                }
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct IHyperlinkButtonStatics_Vtbl {
+                    pub base__: windows_core::IInspectable_Vtbl,
+                    pub NavigateUriProperty:
+                        unsafe extern "system" fn(*mut core::ffi::c_void, *mut *mut core::ffi::c_void) -> windows_core::HRESULT,
                 }
                 windows_core::imp::define_interface!(IIconElement, IIconElement_Vtbl, 0x18f69350_279e_50ea_8d23_138e717ed939);
                 impl windows_core::RuntimeType for IIconElement {
@@ -7491,8 +7869,10 @@ pub mod Microsoft {
                     SetTextReadingOrder: usize,
                     pub IsTextScaleFactorEnabled: unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_core::HRESULT,
                     pub SetIsTextScaleFactorEnabled: unsafe extern "system" fn(*mut core::ffi::c_void, bool) -> windows_core::HRESULT,
-                    pub TextDecorations:
-                        unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::UI::Text::TextDecorations) -> windows_core::HRESULT,
+                    pub TextDecorations: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut pk_windows::UI::Text::TextDecorations,
+                    ) -> windows_core::HRESULT,
                     pub SetTextDecorations:
                         unsafe extern "system" fn(*mut core::ffi::c_void, pk_windows::UI::Text::TextDecorations) -> windows_core::HRESULT,
                     pub IsTextTrimmed: unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_core::HRESULT,
@@ -8777,8 +9157,7 @@ pub mod Microsoft {
                 }
                 unsafe impl windows_core::Interface for ItemCollection {
                     type Vtable = < pk_windows::Foundation::Collections:: IObservableVector < windows_core::IInspectable > as windows_core::Interface >::Vtable ;
-                    const IID: windows_core::GUID =
-                        <pk_windows::Foundation::Collections::IObservableVector<windows_core::IInspectable> as windows_core::Interface>::IID;
+                    const IID :windows_core::GUID = < pk_windows::Foundation::Collections:: IObservableVector < windows_core::IInspectable > as windows_core::Interface >::IID ;
                 }
                 impl windows_core::RuntimeName for ItemCollection {
                     const NAME: &'static str = "Microsoft.UI.Xaml.Controls.ItemCollection";
@@ -9315,6 +9694,14 @@ pub mod Microsoft {
                     pub fn SetIsPaneOpen(&self, value: bool) -> windows_core::Result<()> {
                         let this = self;
                         unsafe { (windows_core::Interface::vtable(this).SetIsPaneOpen)(windows_core::Interface::as_raw(this), value).ok() }
+                    }
+                    pub fn FooterMenuItems(&self) -> windows_core::Result<windows_collections::IVector<windows_core::IInspectable>> {
+                        let this = self;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).FooterMenuItems)(windows_core::Interface::as_raw(this), &mut result__)
+                                .and_then(|| windows_core::Type::from_abi(result__))
+                        }
                     }
                     pub fn SetPaneFooter<P0>(&self, value: P0) -> windows_core::Result<()>
                     where
@@ -13280,7 +13667,8 @@ pub mod Microsoft {
                 #[doc(hidden)]
                 pub struct IKeyRoutedEventArgs_Vtbl {
                     pub base__: windows_core::IInspectable_Vtbl,
-                    pub Key: unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::System::VirtualKey) -> windows_core::HRESULT,
+                    pub Key:
+                        unsafe extern "system" fn(*mut core::ffi::c_void, *mut pk_windows::System::VirtualKey) -> windows_core::HRESULT,
                     pub KeyStatus: unsafe extern "system" fn(
                         *mut core::ffi::c_void,
                         *mut pk_windows::UI::Core::CorePhysicalKeyStatus,

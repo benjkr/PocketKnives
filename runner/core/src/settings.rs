@@ -8,12 +8,37 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use windows_sys::Win32::System::Registry::HKEY_CURRENT_USER;
-use windows_sys::Win32::UI::Shell::FOLDERID_Startup;
+use windows_sys::Win32::UI::Shell::{FOLDERID_Startup, ShellExecuteW};
 
 pub const TITLE: &str = "PocketKnives Settings";
 pub const GENERAL_NAME: &str = "General";
 pub const GENERAL_DESCRIPTION: &str = "Settings for the whole suite.";
 pub const BLADES_LABEL: &str = "Blades";
+pub const ABOUT_NAME: &str = "About";
+pub const ABOUT_DESCRIPTION: &str = "Small tools that make Windows a little nicer.";
+/// The suite's version (`[workspace.package]` in the root `Cargo.toml`), the installer's too.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const VERSION_LABEL: &str = "Version";
+pub const ABOUT_CREDIT: &str = "Made with \u{2665} by benjkr";
+pub const REPOSITORY_URL: &str = "https://github.com/benjkr/PocketKnives";
+
+/// [`REPOSITORY_URL`] as the About page shows it, without the scheme.
+pub fn repository_label() -> &'static str {
+    REPOSITORY_URL.trim_start_matches("https://")
+}
+
+/// The About page's version line.
+pub fn version_line() -> String {
+    alloc::format!("{VERSION_LABEL} {VERSION}")
+}
+
+/// Opens [`REPOSITORY_URL`] in the default browser.
+pub fn open_repository() {
+    let url = pk::wide::to_wide(REPOSITORY_URL);
+    let open = pk::wide::to_wide("open");
+    // SW_SHOWNORMAL; the browser's own window, so the result isn't checked.
+    unsafe { ShellExecuteW(core::ptr::null_mut(), open.as_ptr(), url.as_ptr(), core::ptr::null(), core::ptr::null(), 1) };
+}
 pub const LOOK_LABEL: &str = "Look";
 pub const PREVIEW_VARIABLE: &str = "POCKETKNIVES_SETTINGS_PREVIEW";
 const SUITE_KEY: &str = "Software\\PocketKnives";

@@ -38,6 +38,7 @@ const TYPES: &[&str] = &[
     "Microsoft.UI.Xaml.Controls.ComboBox",
     "Microsoft.UI.Xaml.Controls.ContentControl",
     "Microsoft.UI.Xaml.Controls.Grid",
+    "Microsoft.UI.Xaml.Controls.HyperlinkButton",
     "Microsoft.UI.Xaml.Controls.Image",
     "Microsoft.UI.Xaml.Controls.ImageIcon",
     "Microsoft.UI.Xaml.Controls.InfoBar",

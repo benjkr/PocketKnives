@@ -20,8 +20,9 @@
   `HKCU\Software\PocketKnives` and reopens Settings on General. XP uses classic Win32
   controls and Windows 10 enables visual styles. Windows 11 is a separate WinUI window with Mica
   where Windows supports it. The runner opens the Windows 10 look if WinUI fails to start.
-- The left pane shows General and a Blades list with the name and icon of each blade. Each blade's
-  check box or switch controls its existing sign-in entry. The window edits SnipSnap's Startup
+- The left pane shows General and a Blades list with the name and icon of each blade, and About
+  at the bottom (XP and Windows 10: level with the buttons; Windows 11: the pane's footer item).
+  Each blade's check box or switch controls its existing sign-in entry. The window edits SnipSnap's Startup
   shortcut and uses QuickTooth's, NowPlaying's and Pulse's `--autostart` commands for their Run entries. Windows launches
   enabled blades at the next sign-in.
 - Each blade's page shows that blade's own settings, read from the blade when Settings opens and
@@ -32,6 +33,10 @@
   keys, Esc cancels; Ctrl, Alt or Win is required. When a blade refuses a change (a hotkey taken
   by another program), Settings shows the blade's reason and the blade keeps its old value; Windows
   11 puts the control back, XP and Windows 10 leave the edit in place to fix or Cancel.
+- **About** shows the suite's version (the installer's, `[workspace.package]` in the root
+  `Cargo.toml`), "Made with ♥ by benjkr" and a link to the GitHub repository, which opens in the
+  default browser. XP and Windows 10: three lines and a link control; Windows 11: two cards. The
+  text is in `runner/core/src/settings.rs`.
 - All three looks size the window on open to fit the tallest and widest blade page (keeping the
   default minimum size and capping to 85% of the monitor's work area). If a page still overflows
   the capped height, the page area scrolls vertically while the header and buttons stay fixed.
