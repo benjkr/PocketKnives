@@ -1,6 +1,6 @@
 [package]
 name = "pulse"
-version = "0.1.0"
+version = "0.2.0"
 description = "Pulse: a calculator-style system monitor strip in the taskbar."
 edition.workspace = true
 rust-version.workspace = true
