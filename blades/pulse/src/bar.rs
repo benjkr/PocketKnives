@@ -494,39 +494,101 @@ fn small(text: &str, tpl: &str) -> Readout {
 /// The panel's graph: its top below the screen's content top. The footer's per-core bars' height.
 const GRAPH_DY: f32 = 26.0;
 const FOOT_BARS_H: usize = 11;
+/// Cap on how many per-disk graphs are shown in the expanded disk panel (up to 4 rows of 2).
+const MAX_DISKS: usize = 8;
+/// Per-disk mini-graph width in dots (at 2x = 94 px: tick, y-axis, gap, 43 bars, right margin)
+/// and the gutter between the two columns (`94 + 10 + 94 = 198`, the screen content's width).
+const DISK_GRID_COLS: usize = 47;
+const DISK_GRID_BARS: usize = DISK_GRID_COLS - 4;
+const DISK_COL_W: f32 = (DISK_GRID_COLS * 2) as f32;
+const DISK_COL_GAP: f32 = 10.0;
+/// Each mini-graph cell's header (`C:` + `100%`) plus gap before its dot grid.
+const DISK_HDR_H: f32 = 9.0;
 
-/// The panel's height in its design pixels: the screen, and for a metric with a process list, the
-/// list's part of the body under it.
-pub fn panel_h(item: Item) -> i32 {
-    PANEL_H + if has_list(item) { LIST_H } else { 0 }
+/// Geometry for the disk panel's 2-column grid of per-disk mini-graphs (when there are 2+ disks).
+struct DiskLayout {
+    count: usize,
+    /// Dot rows per mini-graph (at 2x): `rows - 1` data rows + 1 axis row.
+    rows: usize,
+    /// Vertical gap between consecutive grid rows, in panel design pixels.
+    gap: f32,
+}
+
+impl DiskLayout {
+    fn for_item(item: Item, disks: usize) -> Option<DiskLayout> {
+        if item != Item::Dsk {
+            return None;
+        }
+        let count = disks.min(MAX_DISKS);
+        if count < 2 {
+            return None;
+        }
+        let (rows, gap) = match count {
+            2 => (29, 0.0),     // 1 row of 2: 58 px graphs + 9 px header = 67 px, fits in PANEL_H
+            3..=6 => (11, 6.0), // 22 px graphs + 9 px header = 31 px per row
+            _ => (10, 5.0),     // 20 px graphs + 9 px header = 29 px per row (7..=8 disks)
+        };
+        Some(DiskLayout { count, rows, gap })
+    }
+
+    fn cell_h(&self) -> f32 {
+        DISK_HDR_H + (self.rows * 2) as f32
+    }
+
+    /// Total height of the mini-graph grid in panel design pixels.
+    fn total_h(&self) -> f32 {
+        let grid_rows = self.count.div_ceil(2);
+        grid_rows as f32 * self.cell_h() + (grid_rows - 1) as f32 * self.gap
+    }
+
+    /// Top-left of disk `i`'s cell, relative to `(cx, cy + GRAPH_DY)`.
+    fn cell_pos(&self, i: usize) -> (f32, f32) {
+        let col = i % 2;
+        let row = i / 2;
+        (col as f32 * (DISK_COL_W + DISK_COL_GAP), row as f32 * (self.cell_h() + self.gap))
+    }
+}
+
+/// Extra height the disk panel's top screen needs beyond [`PANEL_H`] for the per-disk grid.
+fn screen_extra(item: Item, disks: usize) -> i32 {
+    // Footer normally starts at `cy + 102` (76 px below `cy + GRAPH_DY`). Leave 8 px above it.
+    DiskLayout::for_item(item, disks).map(|d| (d.total_h() as i32 + 8 - 76).max(0)).unwrap_or(0)
+}
+
+/// The panel's height in its design pixels: the screen (grown when showing multiple disks), and
+/// for a metric with a process list, the list's part of the body under it.
+pub fn panel_h(item: Item, disks: usize) -> i32 {
+    PANEL_H + screen_extra(item, disks) + if has_list(item) { LIST_H } else { 0 }
 }
 
 /// The panel canvas's size in device pixels: the panel and the room for its shadow.
-pub fn panel_size(k: i32, item: Item) -> (usize, usize) {
-    (((PANEL_W + 2 * PANEL_MARGIN) * k) as usize, ((panel_h(item) + 2 * PANEL_MARGIN) * k) as usize)
+pub fn panel_size(k: i32, item: Item, disks: usize) -> (usize, usize) {
+    (((PANEL_W + 2 * PANEL_MARGIN) * k) as usize, ((panel_h(item, disks) + 2 * PANEL_MARGIN) * k) as usize)
 }
 
 /// Draws `item`'s panel on `c` ([`panel_size`]), with its process list as `list` says; the
 /// panel's top left is at (`PANEL_MARGIN`, `PANEL_MARGIN`): [`panel_back`] then [`panel_front`].
 pub fn panel(c: &mut Canvas, k: i32, pal: &Palette, m: &Model, item: Item, list: &ListView) {
-    panel_back(c, k, pal, item);
+    let disks = if item == Item::Dsk { m.disks.len() } else { 0 };
+    panel_back(c, k, pal, item, disks);
     panel_front(c, k, pal, m, item, list);
 }
 
 /// The screen's glass and where its content goes: (x, y, width) of the content.
-fn screen_box() -> (f32, f32, f32, f32, f32, f32, f32) {
+fn screen_box(extra: i32) -> (f32, f32, f32, f32, f32, f32, f32) {
     let (px, py) = (PANEL_MARGIN as f32, PANEL_MARGIN as f32);
-    let (gx, gy, gw, gh) = (px + 7.0, py + 7.0, PANEL_W as f32 - 14.0, PANEL_H as f32 - 14.0);
+    let (gx, gy, gw, gh) = (px + 7.0, py + 7.0, PANEL_W as f32 - 14.0, (PANEL_H + extra) as f32 - 14.0);
     (gx, gy, gw, gh, gx + 6.0, gy + 6.0, gw - 12.0)
 }
 
 /// What of `item`'s panel never changes, drawn over the whole of `c`: its shadow, the plastic and
 /// what's engraved in it, the windows' rings and glass, the graph's grid and axis labels.
-pub fn panel_back(c: &mut Canvas, k: i32, pal: &Palette, item: Item) {
+pub fn panel_back(c: &mut Canvas, k: i32, pal: &Palette, item: Item, disks: usize) {
     c.clear();
     let mut pen = Pen { c, k: k as f32, pal };
     let (px, py) = (PANEL_MARGIN as f32, PANEL_MARGIN as f32);
-    let (pw, ph) = (PANEL_W as f32, panel_h(item) as f32);
+    let extra = screen_extra(item, disks);
+    let (pw, ph) = (PANEL_W as f32, panel_h(item, disks) as f32);
 
     // 0 9px 27px shadow
     let mut sh = Path::new();
@@ -546,11 +608,11 @@ pub fn panel_back(c: &mut Canvas, k: i32, pal: &Palette, item: Item) {
     pen.plate(&body, py, py + ph);
 
     if has_list(item) {
-        list_back(&mut pen, px, py);
+        list_back(&mut pen, px, py + extra as f32);
     }
 
     // the screen, in its ring
-    let (gx, gy, gw, gh, cx, cy, cw) = screen_box();
+    let (gx, gy, gw, gh, cx, cy, cw) = screen_box(extra);
     let rr = |x: f32, y: f32, w: f32, h: f32, r: f32| {
         let mut p = Path::new();
         p.poly(raster::round_rect(x, y, w, h, r));
@@ -562,15 +624,21 @@ pub fn panel_back(c: &mut Canvas, k: i32, pal: &Palette, item: Item) {
     pen.fill_grad(&gls, &[(gy, pal.glass_top), (gy + gh, pal.glass_bottom)]);
     pen.glass_detail(&gls);
     let net = item == Item::Net;
-    pen.grid(cx, cy + GRAPH_DY, 66, 20, 3);
-
-    // the axis labels
-    let (a0, a1, a2) = (lcd::text("60S", false, 0), lcd::text(if net { "1M/S" } else { "70%" }, false, 0), lcd::text("NOW", false, 0));
-    let free = cw - (a0.w + a1.w + a2.w) as f32;
-    let ay = cy + 89.0;
-    pen.bitmap(&a0, cx, ay, 1);
-    pen.bitmap(&a1, cx + a0.w as f32 + libm::floorf(free / 2.0), ay, 1);
-    pen.bitmap(&a2, cx + cw - a2.w as f32, ay, 1);
+    if let Some(dl) = DiskLayout::for_item(item, disks) {
+        for i in 0..dl.count {
+            let (dx, dy) = dl.cell_pos(i);
+            pen.grid(cx + dx, cy + GRAPH_DY + dy + DISK_HDR_H, DISK_GRID_COLS, dl.rows, 2);
+        }
+    } else {
+        pen.grid(cx, cy + GRAPH_DY, 66, 20, 3);
+        // the axis labels
+        let (a0, a1, a2) = (lcd::text("60S", false, 0), lcd::text(if net { "1M/S" } else { "70%" }, false, 0), lcd::text("NOW", false, 0));
+        let free = cw - (a0.w + a1.w + a2.w) as f32;
+        let ay = cy + 89.0;
+        pen.bitmap(&a0, cx, ay, 1);
+        pen.bitmap(&a1, cx + a0.w as f32 + libm::floorf(free / 2.0), ay, 1);
+        pen.bitmap(&a2, cx + cw - a2.w as f32, ay, 1);
+    }
 }
 
 /// What of `item`'s panel changes, over its [`panel_back`]: the headline, the graph, the footer,
@@ -578,12 +646,18 @@ pub fn panel_back(c: &mut Canvas, k: i32, pal: &Palette, item: Item) {
 pub fn panel_front(c: &mut Canvas, k: i32, pal: &Palette, m: &Model, item: Item, list: &ListView) {
     let mut pen = Pen { c, k: k as f32, pal };
     let (px, py) = (PANEL_MARGIN as f32, PANEL_MARGIN as f32);
-    let (_, _, _, _, cx, cy, cw) = screen_box();
+    let disks = if item == Item::Dsk { m.disks.len() } else { 0 };
+    let extra = screen_extra(item, disks);
+    let (_, _, _, _, cx, cy, cw) = screen_box(extra);
     let net = item == Item::Net;
     let val = value(m, item);
     // headline: the name, scaled 2x, and the value, on the same baseline
     let name = lcd::text(item.name(), !net && val > HOT, 0);
     pen.bitmap(&name, cx, cy + 7.0, 2);
+    if item == Item::Dsk && m.disks.len() == 1 {
+        let lbl = lcd::text(&fit_name(&m.disks[0].label, 4), val > HOT, 0);
+        pen.bitmap(&lbl, cx + name.w as f32 * 2.0 + 4.0, cy + 14.0, 1);
+    }
     if net {
         let b = lcd::text("LOG", false, 0);
         pen.bitmap(&b, cx + cw - b.w as f32, cy + 14.0, 1);
@@ -592,28 +666,71 @@ pub fn panel_front(c: &mut Canvas, k: i32, pal: &Palette, m: &Model, item: Item,
         pen.readout(&r, cx + cw - libm::ceilf(r.w), cy);
     }
 
-    // the last minute, 3x, with axes
-    let mut b = Bitmap::new(66, 20);
-    match item {
-        Item::Net => lcd::net(&mut b, &m.up, &m.dn, 60, 1, 3, 9, 9),
-        Item::Dsk => lcd::bars(&mut b, m.dsk.last(60), 1, 1, 3, 18, 60),
-        _ => lcd::line(&mut b, series(m, item).last(60), 3, 18, 2, true, 60),
-    }
-    for y in 0..19 {
-        b.ps(1, y, lcd::LIT);
-        if y % 3 == 0 {
-            b.ps(0, y, lcd::LIT);
+    // per-disk 2-column grid of 2x bar graphs when 2+ disks, otherwise 3x with axes
+    if let Some(dl) = DiskLayout::for_item(item, disks) {
+        let dh = dl.rows as i32 - 1;
+        for (i, d) in m.disks.iter().take(dl.count).enumerate() {
+            let (dx, dy) = dl.cell_pos(i);
+            let (x, y) = (cx + dx, cy + GRAPH_DY + dy);
+            let now = d.series.now();
+            let is_hot = now > HOT;
+            let lbl = lcd::text(&fit_name(&d.label, 6), is_hot, 0);
+            pen.bitmap(&lbl, x, y, 1);
+            let pct = format!("{}%", pct_text(now));
+            let pb = lcd::text(&pct, is_hot, 0);
+            pen.bitmap(&pb, x + DISK_COL_W - lcd::text_w(&pct) as f32, y, 1);
+
+            let mut b = Bitmap::new(DISK_GRID_COLS, dl.rows);
+            let vals = d.series.last(DISK_GRID_BARS);
+            let x0 = 3 + DISK_GRID_BARS as i32 - vals.len() as i32;
+            for (j, &v) in vals.iter().enumerate() {
+                if v < 0.5 {
+                    continue;
+                }
+                let bh = (libm::floorf(v.clamp(0.0, 100.0) / 100.0 * dh as f32 + 0.5) as i32).max(1);
+                let col_hot = v > HOT;
+                let y0 = dh - bh;
+                for yy in y0..dh {
+                    b.ps(x0 + j as i32, yy, if col_hot { lcd::HOT_PX } else if yy == y0 { lcd::LIT } else { lcd::FILL });
+                }
+            }
+            for yy in 0..=dh {
+                b.ps(1, yy, lcd::LIT);
+                if yy % 3 == 0 {
+                    b.ps(0, yy, lcd::LIT);
+                }
+            }
+            for xx in 1..DISK_GRID_COLS as i32 {
+                b.ps(xx, dh, lcd::LIT);
+            }
+            pen.bitmap(&b, x, y + DISK_HDR_H, 2);
         }
-    }
-    if !net {
-        for x in 1..66 {
-            b.ps(x, 18, lcd::LIT);
-            if x % 5 == 2 {
-                b.ps(x, 19, lcd::LIT);
+    } else {
+        let mut b = Bitmap::new(66, 20);
+        match item {
+            Item::Net => lcd::net(&mut b, &m.up, &m.dn, 60, 1, 3, 9, 9),
+            Item::Dsk => {
+                let s = m.disks.first().map(|d| &d.series).unwrap_or(&m.dsk);
+                lcd::bars(&mut b, s.last(60), 1, 1, 3, 18, 60);
+            }
+            _ => lcd::line(&mut b, series(m, item).last(60), 3, 18, 2, true, 60),
+        }
+        for y in 0..19 {
+            b.ps(1, y, lcd::LIT);
+            if y % 3 == 0 {
+                b.ps(0, y, lcd::LIT);
             }
         }
+        if !net {
+            for x in 1..66 {
+                b.ps(x, 18, lcd::LIT);
+                if x % 5 == 2 {
+                    b.ps(x, 19, lcd::LIT);
+                }
+            }
+        }
+        pen.bitmap(&b, cx, cy + GRAPH_DY, 3);
     }
-    pen.bitmap(&b, cx, cy + GRAPH_DY, 3);
 
     // the footer
     let s = &m.last;
@@ -667,7 +784,7 @@ pub fn panel_front(c: &mut Canvas, k: i32, pal: &Palette, m: &Model, item: Item,
     let spacers = foot.iter().filter(|f| matches!(f, Foot::Spacer)).count().max(1) as f32;
     let sp = libm::floorf(((cw - fixed) / spacers).max(0.0));
     // text and bars end a pixel above the readouts' foot
-    let (mut x, fy) = (cx, cy + 102.0);
+    let (mut x, fy) = (cx, cy + 102.0 + extra as f32);
     for f in &foot {
         match f {
             Foot::Text(b) => pen.bitmap(b, x, fy + 5.0, 1),
@@ -678,7 +795,7 @@ pub fn panel_front(c: &mut Canvas, k: i32, pal: &Palette, m: &Model, item: Item,
         x += if matches!(f, Foot::Spacer) { sp } else { f.w() } + FOOT_GAP;
     }
     if has_list(item) {
-        list_front(&mut pen, px, py, m, item, list);
+        list_front(&mut pen, px, py + extra as f32, m, item, list);
     }
 }
 
@@ -783,10 +900,11 @@ pub struct ListView {
 
 /// The key at a point in the panel (design pixels from the panel's top left): the row's whole
 /// height across the key and the tick before it.
-pub fn key_at(item: Item, x: f32, y: f32) -> Option<usize> {
+pub fn key_at(item: Item, disks: usize, x: f32, y: f32) -> Option<usize> {
     if !has_list(item) || !(TICK_X..KEY_X + KEY_W + 2.0).contains(&x) {
         return None;
     }
+    let y = y - screen_extra(item, disks) as f32;
     (0..LIST_ROWS).find(|&i| (row_top(i) + 1.0..row_top(i) + 1.0 + ROW_PITCH as f32).contains(&y))
 }
 
@@ -1023,22 +1141,23 @@ fn cover(pen: &mut Pen, gx: f32, gy: f32, v: &ListView, w: &Window) {
 
 /// The list's windows together on their panel (design pixels from the panel's top left): x, y,
 /// width, height.
-pub fn list_glass() -> (f32, f32, f32, f32) {
+pub fn list_glass(item: Item, disks: usize) -> (f32, f32, f32, f32) {
     let last = &WINDOWS[WINDOWS.len() - 1];
-    (LW_X, WINDOWS[0].y, LW_W, last.y + glass_h(last.rows) - WINDOWS[0].y)
+    (LW_X, WINDOWS[0].y + screen_extra(item, disks) as f32, LW_W, last.y + glass_h(last.rows) - WINDOWS[0].y)
 }
 
 /// The reflection on the list windows' cover glass, over `item`'s panel as drawn on `c`: like a
 /// window behind the viewer, the upper glass a shade lighter, fading out at a horizon, and a
 /// glint on the top edge. `at` is where the pointer is from the windows' middle, -1..=1 each way
 /// (0, 0 at rest): the horizons rise and fall with it, the glints follow it across.
-pub fn panel_glare(c: &mut Canvas, k: i32, pal: &Palette, item: Item, at: (f32, f32)) {
+pub fn panel_glare(c: &mut Canvas, k: i32, pal: &Palette, item: Item, disks: usize, at: (f32, f32)) {
     if !has_list(item) {
         return;
     }
+    let extra = screen_extra(item, disks) as f32;
     let mut pen = Pen { c, k: k as f32, pal };
     for w in &WINDOWS {
-        reflection(&mut pen, PANEL_MARGIN as f32 + LW_X, PANEL_MARGIN as f32 + w.y, glass_h(w.rows), at);
+        reflection(&mut pen, PANEL_MARGIN as f32 + LW_X, PANEL_MARGIN as f32 + w.y + extra, glass_h(w.rows), at);
     }
 }
 

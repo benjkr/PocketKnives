@@ -69,7 +69,18 @@ fn line(out: &mut Writer, s: &Sample) {
     } else {
         let _ = write!(out, "-- GB");
     }
-    let _ = write!(out, " | disk {:.1}% r ", s.disk);
+    let _ = write!(out, " | disk {:.1}%", s.disk);
+    if !s.disks.is_empty() {
+        let _ = write!(out, " (");
+        for (i, d) in s.disks.iter().enumerate() {
+            if i > 0 {
+                let _ = write!(out, ", ");
+            }
+            let _ = write!(out, "{} {}", d.label, (d.busy + 0.5) as u32);
+        }
+        let _ = write!(out, ")");
+    }
+    let _ = write!(out, " r ");
     rate(out, s.disk_read);
     let _ = write!(out, " w ");
     rate(out, s.disk_write);

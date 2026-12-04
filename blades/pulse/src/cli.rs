@@ -177,7 +177,8 @@ fn preview(out: &mut Writer, args: &[String]) -> u32 {
     // A panel is drawn above the bar where the window would put it.
     let img = if let (Some(item), Some(i)) = (panel, hover) {
         let pk = l.panel_k;
-        let (pw, ph) = bar::panel_size(pk, item);
+        let disks = if item == Item::Dsk { m.disks.len() } else { 0 };
+        let (pw, ph) = bar::panel_size(pk, item, disks);
         let mut pc = Canvas::new(pw, ph);
         let row = |r: usize| r.checked_sub(1);
         let rows = bar::ranking(&m, item);
@@ -185,10 +186,10 @@ fn preview(out: &mut Writer, args: &[String]) -> u32 {
         let icons = if live > 0 { crate::icons::for_rows(&rows, &m.last.procs) } else { crate::icons::for_rows(&rows, &crate::procs::Sampler::new().sample()) };
         let view = bar::ListView { rows, sel: row(select), denied: row(deny), down: row(press), icons };
         bar::panel(&mut pc, pk, &pal, &m, item, &view);
-        bar::panel_glare(&mut pc, pk, &pal, item, (0.0, 0.0));
+        bar::panel_glare(&mut pc, pk, &pal, item, disks, (0.0, 0.0));
         let margin = bar::PANEL_MARGIN * pk;
         let px = (l.panel_x(i) * k as f32) as i32 - margin;
-        let body = bar::panel_h(item) * pk;
+        let body = bar::panel_h(item, disks) * pk;
         let py = -bar::PANEL_GAP * k - body - margin;
         let (ox, oy) = ((-px).max(0), -py);
         let w = (px + ox + pc.w as i32).max(bw as i32 + ox) as usize;
