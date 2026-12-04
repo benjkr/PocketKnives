@@ -556,9 +556,9 @@ fn screen_extra(item: Item, disks: usize) -> i32 {
 }
 
 /// The panel's height in its design pixels: the screen (grown when showing multiple disks), and
-/// for a metric with a process list, the list's part of the body under it.
+/// under a parting line either the process list or (for network) the Task Manager key strip.
 pub fn panel_h(item: Item, disks: usize) -> i32 {
-    PANEL_H + screen_extra(item, disks) + if has_list(item) { LIST_H } else { 0 }
+    PANEL_H + screen_extra(item, disks) + if has_list(item) { LIST_H } else { NET_BAR_H }
 }
 
 /// The panel canvas's size in device pixels: the panel and the room for its shadow.
@@ -607,9 +607,7 @@ pub fn panel_back(c: &mut Canvas, k: i32, pal: &Palette, item: Item, disks: usiz
     body.poly(raster::round_rect(px, py, pw, ph, 7.5));
     pen.plate(&body, py, py + ph);
 
-    if has_list(item) {
-        list_back(&mut pen, px, py + extra as f32);
-    }
+    footer_back(&mut pen, px, py + extra as f32, has_list(item));
 
     // the screen, in its ring
     let (gx, gy, gw, gh, cx, cy, cw) = screen_box(extra);
@@ -663,7 +661,12 @@ pub fn panel_front(c: &mut Canvas, k: i32, pal: &Palette, m: &Model, item: Item,
         pen.bitmap(&b, cx + cw - b.w as f32, cy + 14.0, 1);
     } else {
         let r = lcd::readout(&pct_text(val), "888%", &LARGE, false, 0).scaled(PANEL_DIGITS);
-        pen.readout(&r, cx + cw - libm::ceilf(r.w), cy);
+        let rx = cx + cw - libm::ceilf(r.w);
+        pen.readout(&r, rx, cy);
+        if list.held {
+            let b = badge("HOLD");
+            pen.bitmap(&b, rx - b.w as f32 - 6.0, cy + 12.0, 1);
+        }
     }
 
     // per-disk 2-column grid of 2x bar graphs when 2+ disks, otherwise 3x with axes
@@ -794,6 +797,8 @@ pub fn panel_front(c: &mut Canvas, k: i32, pal: &Palette, m: &Model, item: Item,
         }
         x += if matches!(f, Foot::Spacer) { sp } else { f.w() } + FOOT_GAP;
     }
+    let tm_y = py + extra as f32 + TM_KEY_Y;
+    pen.key(px + KEY_X, tm_y, KEY_W, KEY_H, KEY_R, KEY_WALL, &external_icon(), list.down == Some(PanelKey::TaskMgr));
     if has_list(item) {
         list_front(&mut pen, px, py + extra as f32, m, item, list);
     }
@@ -810,6 +815,11 @@ pub const LIST_ROWS: usize = 10;
 const APP_ROWS: usize = 7;
 /// The list's part of the body under the screen: the parting line, each window under its heading.
 const LIST_H: i32 = 236;
+/// The Task Manager key strip under the screen on panels without a process list (network).
+const NET_BAR_H: i32 = 28;
+/// The Task Manager key's top from the panel's top left (with no extra disk rows), aligned with
+/// the `TOP PROCESSES` heading row.
+const TM_KEY_Y: f32 = 152.0;
 /// A window of the list: its engraved heading, its glass's top (from the panel's top left), its
 /// first row and how many.
 struct Window {
@@ -882,6 +892,13 @@ pub fn has_list(item: Item) -> bool {
     matches!(item, Item::Cpu | Item::Mem | Item::Gpu | Item::Dsk)
 }
 
+/// A pressable key on a panel: one of the process list's kill keys, or the Task Manager key.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PanelKey {
+    Row(usize),
+    TaskMgr,
+}
+
 /// What the list shows besides the readings.
 #[derive(Clone, Default)]
 pub struct ListView {
@@ -893,19 +910,35 @@ pub struct ListView {
     /// A row whose program couldn't be ended.
     pub denied: Option<usize>,
     /// The key held down.
-    pub down: Option<usize>,
+    pub down: Option<PanelKey>,
+    /// Whether the list's sort order is currently held still (shows the `HOLD` badge on glass).
+    pub held: bool,
     /// The rows' programs' icons, none for a program without a readable one.
     pub icons: Vec<Option<Icon>>,
 }
 
-/// The key at a point in the panel (design pixels from the panel's top left): the row's whole
-/// height across the key and the tick before it.
-pub fn key_at(item: Item, disks: usize, x: f32, y: f32) -> Option<usize> {
+/// Whether a point in the panel (design pixels from the panel's top left) is over the process
+/// list or its kill keys (where the row order holds still).
+pub fn in_list(item: Item, disks: usize, x: f32, y: f32) -> bool {
+    if !has_list(item) || !(0.0..PANEL_W as f32).contains(&x) {
+        return false;
+    }
+    let y = y - screen_extra(item, disks) as f32;
+    let last = &WINDOWS[WINDOWS.len() - 1];
+    (WINDOWS[0].y - 2.0..last.y + glass_h(last.rows) + 2.0).contains(&y)
+}
+
+/// The key at a point in the panel (design pixels from the panel's top left): the Task Manager
+/// key on every panel, or a list row's whole height across its kill key and the tick before it.
+pub fn key_at(item: Item, disks: usize, x: f32, y: f32) -> Option<PanelKey> {
+    let y = y - screen_extra(item, disks) as f32;
+    if (KEY_X - 2.0..KEY_X + KEY_W + 2.0).contains(&x) && (TM_KEY_Y - 2.0..TM_KEY_Y + KEY_H + KEY_WALL + 2.0).contains(&y) {
+        return Some(PanelKey::TaskMgr);
+    }
     if !has_list(item) || !(TICK_X..KEY_X + KEY_W + 2.0).contains(&x) {
         return None;
     }
-    let y = y - screen_extra(item, disks) as f32;
-    (0..LIST_ROWS).find(|&i| (row_top(i) + 1.0..row_top(i) + 1.0 + ROW_PITCH as f32).contains(&y))
+    (0..LIST_ROWS).find(|&i| (row_top(i) + 1.0..row_top(i) + 1.0 + ROW_PITCH as f32).contains(&y)).map(PanelKey::Row)
 }
 
 /// The list's rows as the readings stand: the top programs by `item`, then the top services,
@@ -996,6 +1029,38 @@ fn text_right(b: &mut Bitmap, s: &str, xr: i32, y: i32, v: u8) {
     text_at(b, s, xr - lcd::text_w(s) as i32, y, v);
 }
 
+/// An inverted pixel-font annunciator badge (e.g. `HOLD`), with 1px corners cut off.
+fn badge(s: &str) -> Bitmap {
+    let tw = lcd::text_w(s);
+    let (w, h) = (tw + 4, lcd::GLYPH_H + 2);
+    let mut b = Bitmap::new(w, h);
+    for y in 0..h {
+        for x in 0..w {
+            if (x == 0 || x == w - 1) && (y == 0 || y == h - 1) {
+                continue;
+            }
+            b.a[y * w + x] = lcd::LIT;
+        }
+    }
+    text_at(&mut b, s, 2, 1, lcd::OFF);
+    b
+}
+
+/// The external-program icon (square with a diagonal arrow out its top-right), in a 7x7 box.
+fn external_icon() -> Path {
+    let mut p = Path::new();
+    // Open square: top-left stub, left side, bottom side, right-bottom stub.
+    p.poly(raster::rect_path(0.0, 1.0, 3.0, 1.0));
+    p.poly(raster::rect_path(0.0, 1.0, 1.0, 6.0));
+    p.poly(raster::rect_path(0.0, 6.0, 6.0, 1.0));
+    p.poly(raster::rect_path(5.0, 4.0, 1.0, 3.0));
+    // Diagonal arrow pointing top-right out of the box.
+    p.poly(raster::rect_path(4.0, 0.0, 3.0, 1.0));
+    p.poly(raster::rect_path(6.0, 0.0, 1.0, 3.0));
+    raster::stroke_polyline(&mut p, &[(2.5, 4.5), (6.4, 0.6)], 1.05);
+    p
+}
+
 /// Turns columns `x0..x1` of rows `y0..=y1` over: set pixels off, the rest lit.
 fn invert(b: &mut Bitmap, x0: i32, x1: i32, y0: i32, y1: i32) {
     for y in y0.max(0)..=y1.min(b.h as i32 - 1) {
@@ -1046,10 +1111,10 @@ fn list_bitmap(m: &Model, item: Item, v: &ListView, w: &Window) -> Bitmap {
     b
 }
 
-/// The list's part of the body that never changes: a parting line under the screen; for each
-/// window its engraved heading and row numbers, its ring and glass; the engraved tick before
-/// each key. (px, py) is the panel's top left.
-fn list_back(pen: &mut Pen, px: f32, py: f32) {
+/// The body under the screen that never changes: a parting line, the Task Manager key's engraved
+/// label, and (when `with_list` is true) each list window's engraved heading and row numbers, its
+/// ring and glass, and the engraved ticks before each kill key. (px, py) is the panel's top left.
+fn footer_back(pen: &mut Pen, px: f32, py: f32, with_list: bool) {
     let pal = *pen.pal;
     let line = |y: f32| {
         let mut p = Path::new();
@@ -1059,6 +1124,14 @@ fn list_back(pen: &mut Pen, px: f32, py: f32) {
     pen.fill(&line(PANEL_H as f32 + 2.0), pal.plate_edge_bottom);
     pen.fill(&line(PANEL_H as f32 + 3.0), pal.plate_edge_top);
     let f = Face::new();
+    let label_y = py + WINDOWS[0].y - HEADING_UP;
+    if with_list {
+        let lbl = "TASK MGR";
+        pen.letter(&f, lbl, px + KEY_X - 5.0 - f.width(lbl), label_y);
+    } else {
+        pen.letter(&f, "TASK MANAGER", px + 8.0, label_y);
+        return;
+    }
     let rr = |x: f32, y: f32, w: f32, h: f32, r: f32| {
         let mut p = Path::new();
         p.poly(raster::round_rect(x, y, w, h, r));
@@ -1100,7 +1173,7 @@ fn list_front(pen: &mut Pen, px: f32, py: f32, m: &Model, item: Item, v: &ListVi
     raster::stroke_polyline(&mut x, &[(0.75, 0.75), (5.25, 5.25)], 1.5);
     raster::stroke_polyline(&mut x, &[(5.25, 0.75), (0.75, 5.25)], 1.5);
     for i in 0..LIST_ROWS {
-        pen.key(px + KEY_X, py + row_top(i) + KEY_DY, KEY_W, KEY_H, KEY_R, KEY_WALL, &x, v.down == Some(i));
+        pen.key(px + KEY_X, py + row_top(i) + KEY_DY, KEY_W, KEY_H, KEY_R, KEY_WALL, &x, v.down == Some(PanelKey::Row(i)));
     }
 }
 
