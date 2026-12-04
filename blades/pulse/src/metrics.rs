@@ -9,7 +9,8 @@
 //! - GPU: PDH `\GPU Engine(*)\Utilization Percentage`, summed per adapter and engine type; the
 //!   busiest wins. VRAM used: `\GPU Adapter Memory(*)\Dedicated Usage` of the adapter using
 //!   most; total: the largest `HardwareInformation.qwMemorySize` of the display adapters.
-//! - Disk: PDH `\PhysicalDisk(_Total)`. Network: octet deltas (`GetIfEntry2`) of the connected
+//! - Disk: PDH `\PhysicalDisk(*)\% Idle Time` (per physical disk, busiest wins for the summary)
+//!   and `\PhysicalDisk(_Total)` for total read/write bytes/sec. Network: octet deltas (`GetIfEntry2`) of the connected
 //!   hardware interfaces, listed every few seconds (`GetIfTable2Ex` without statistics).
 //! - Programs, only while asked for (`set_procs`): CPU, private working set and I/O from one
 //!   `NtQuerySystemInformation` snapshot (`procs::Sampler`); GPU from the same GPU Engine
@@ -18,6 +19,8 @@
 //! Every source is optional: one that fails reads as 0 and the others carry on. Nothing here
 //! prints. Buffers are kept between calls and only grow to the largest size seen.
 use crate::procs::{Proc, Sampler};
+use alloc::format;
+use alloc::string::String;
 use alloc::vec::Vec;
 use core::mem::{size_of, zeroed};
 use core::ptr::{null, null_mut};
@@ -41,6 +44,14 @@ use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORY
 use windows_sys::Win32::System::Threading::{ALL_PROCESSOR_GROUPS, GetActiveProcessorCount};
 use windows_sys::core::PCWSTR;
 
+/// One physical disk's reading: its label (e.g. `"C:"`, `"G:H:"`, or `"D0"` when unlettered)
+/// and busy percentage 0..=100.
+#[derive(Clone)]
+pub struct Disk {
+    pub label: String,
+    pub busy: f32,
+}
+
 /// One reading. Loads are percentages 0..=100; a field whose source failed is 0.
 #[derive(Clone, Default)]
 pub struct Sample {
@@ -54,6 +65,7 @@ pub struct Sample {
     pub gpu_mem_used: u64,
     pub gpu_mem_total: u64,
     pub disk: f32,
+    pub disks: Vec<Disk>,
     pub disk_read: f64,
     pub disk_write: f64,
     pub net_up: f64,
@@ -121,7 +133,7 @@ impl Collector {
             gpu_query,
             cpu,
             perf: add(query, pk::w!(r"\Processor Information(_Total)\% Processor Performance")),
-            disk_idle: add(query, pk::w!(r"\PhysicalDisk(_Total)\% Idle Time")),
+            disk_idle: add(query, pk::w!(r"\PhysicalDisk(*)\% Idle Time")),
             disk_read: add(query, pk::w!(r"\PhysicalDisk(_Total)\Disk Read Bytes/sec")),
             disk_write: add(query, pk::w!(r"\PhysicalDisk(_Total)\Disk Write Bytes/sec")),
             gpu_engine: add(gpu_query, pk::w!(r"\GPU Engine(*)\Utilization Percentage")),
@@ -153,11 +165,7 @@ impl Collector {
         self.collect();
         self.cpu(&mut s);
         self.gpu(&mut s);
-        if let Some(idle) = value(self.disk_idle) {
-            s.disk = clamp_pct(100.0 - idle as f32);
-        }
-        s.disk_read = value(self.disk_read).unwrap_or(0.0).max(0.0);
-        s.disk_write = value(self.disk_write).unwrap_or(0.0).max(0.0);
+        self.disk(&mut s);
         memory(&mut s);
         self.net(&mut s);
         if let Some(p) = &mut self.procs {
@@ -246,6 +254,28 @@ impl Collector {
         }
         s.gpu_mem_used = used as u64;
         s.gpu_mem_total = self.gpu_mem_total;
+    }
+
+    fn disk(&mut self, s: &mut Sample) {
+        let mut total = None;
+        let mut disks: Vec<((u8, u32), Disk)> = Vec::new();
+        for item in read_array(self.disk_idle, &mut self.array) {
+            let Some(idle) = item_value(item) else { continue };
+            let name = unsafe { wstr(item.szName) };
+            let busy = clamp_pct(100.0 - idle as f32);
+            if eq_ascii(name, b"_Total") {
+                total = Some(busy);
+                continue;
+            }
+            if let Some((key, label)) = parse_disk(name) {
+                disks.push((key, Disk { label, busy }));
+            }
+        }
+        disks.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.label.cmp(&b.1.label)));
+        s.disks = disks.into_iter().map(|(_, d)| d).collect();
+        s.disk = s.disks.iter().map(|d| d.busy).reduce(f32::max).or(total).unwrap_or(0.0);
+        s.disk_read = value(self.disk_read).unwrap_or(0.0).max(0.0);
+        s.disk_write = value(self.disk_write).unwrap_or(0.0).max(0.0);
     }
 
     fn net(&mut self, s: &mut Sample) {
@@ -414,6 +444,32 @@ fn processor_key(name: &[u16]) -> Option<u32> {
         None => (0, number(name)?),
     };
     Some(group << 16 | number)
+}
+
+/// Parses a `\PhysicalDisk(*)` instance name (`"3 C:"`, `"2 G: H:"`, `"5"`) into a sort key
+/// (first drive letter so `C:` comes first, then disk number; unlettered disks last) and a compact
+/// ASCII label (`"C:"`, `"G:H:"`, `"D5"`).
+fn parse_disk(name: &[u16]) -> Option<((u8, u32), String)> {
+    let (num_part, rest) = match name.iter().position(|&c| c == b' ' as u16) {
+        Some(i) => (&name[..i], &name[i + 1..]),
+        None => (name, &[][..]),
+    };
+    let num = number(num_part)?;
+    let mut label = String::new();
+    for &c in rest {
+        if c == b' ' as u16 {
+            continue;
+        }
+        let ch = if c < 128 { (c as u8).to_ascii_uppercase() as char } else { '?' };
+        label.push(ch);
+    }
+    if label.is_empty() {
+        Some(((0xFF, num), format!("D{num}")))
+    } else {
+        let first = label.as_bytes()[0];
+        let key = if first.is_ascii_uppercase() { first } else { 0xFE };
+        Some(((key, num), label))
+    }
 }
 
 /// A decimal number of up to nine digits (processor numbers, pids).

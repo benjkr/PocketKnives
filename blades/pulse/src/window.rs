@@ -91,10 +91,12 @@ struct App {
     /// Where the glare is, and where the pointer would take it (see `bar::panel_glare`).
     glare: (f32, f32),
     glare_to: (f32, f32),
-    /// The panel's part that never changes, for `panel_item` (`None` when it must be drawn again).
+    /// The panel's part that never changes, for `(item, disks)` (`None` when it must be drawn again).
     panel_back: Canvas,
     panel_surface: Surface,
-    panel_item: Option<Item>,
+    panel_key: Option<(Item, usize)>,
+    /// Available vertical device pixels beside the bar for panels.
+    panel_room: i32,
     hover: Option<usize>,
     tracking: bool,
     fullscreen: bool,
@@ -162,7 +164,8 @@ pub fn run() -> u32 {
         glare_to: (0.0, 0.0),
         panel_back: Canvas::new(1, 1),
         panel_surface: Surface::new(1, 1),
-        panel_item: None,
+        panel_key: None,
+        panel_room: 0,
         hover: None,
         tracking: false,
         fullscreen: false,
@@ -278,8 +281,10 @@ impl App {
         self.up = origin.1 > (r.top + r.bottom) / 2;
         self.layout = Layout::new(k, &items);
         let room = if self.up { origin.1 - r.top } else { r.bottom - origin.1 - BAR_H * k } - PANEL_GAP * k;
+        self.panel_room = room;
+        let tallest = bar::panel_h(Item::Cpu, 0).max(bar::panel_h(Item::Dsk, self.model.disks.len()));
         // the panels a step smaller where the tallest wouldn't fit beside the bar
-        while self.layout.panel_k > 1 && bar::panel_h(Item::Cpu) * self.layout.panel_k > room {
+        while self.layout.panel_k > 1 && tallest * self.layout.panel_k > room {
             self.layout.panel_k -= 1;
         }
         let (w, h) = self.layout.size();
@@ -289,7 +294,7 @@ impl App {
             self.surface = Surface::new(w, h);
         }
         self.back_hover = None;
-        self.panel_item = None;
+        self.panel_key = None;
         self.set_hover(None);
         self.draw();
         if !self.fullscreen {
@@ -356,7 +361,9 @@ impl App {
             }
             return;
         }
-        if self.dock() != Some((self.layout.k, self.origin)) {
+        if self.dock() != Some((self.layout.k, self.origin))
+            || (self.layout.panel_k > 1 && bar::panel_h(Item::Dsk, self.model.disks.len()) * self.layout.panel_k > self.panel_room)
+        {
             self.place();
             return;
         }
@@ -382,11 +389,16 @@ impl App {
         self.hover.map(|i| self.layout.tiles[i].item)
     }
 
+    /// Disk count that affects `item`'s panel geometry (0 for non-disk panels).
+    fn panel_disks(&self, item: Item) -> usize {
+        if item == Item::Dsk { self.model.disks.len() } else { 0 }
+    }
+
     /// The panel's body on the screen, in device pixels: left, top, right, bottom.
     fn panel_rect(&self, item: Item) -> (i32, i32, i32, i32) {
         let (k, pk) = (self.layout.k, self.layout.panel_k);
         let left = self.origin.0 + (self.layout.panel_x(self.hover.unwrap_or(0)) * k as f32) as i32;
-        let h = bar::panel_h(item) * pk;
+        let h = bar::panel_h(item, self.panel_disks(item)) * pk;
         let top = if self.up { self.origin.1 - PANEL_GAP * k - h } else { self.origin.1 + (BAR_H + PANEL_GAP) * k };
         (left, top, left + PANEL_W * pk, top + h)
     }
@@ -397,16 +409,17 @@ impl App {
             return;
         };
         let k = self.layout.panel_k;
-        if self.panel_item != Some(item) {
-            let (pw, ph) = bar::panel_size(k, item);
+        let disks = self.panel_disks(item);
+        if self.panel_key != Some((item, disks)) {
+            let (pw, ph) = bar::panel_size(k, item, disks);
             if self.panel_draw.w != pw || self.panel_draw.h != ph {
                 self.panel_draw = Canvas::new(pw, ph);
                 self.panel_lit = Canvas::new(pw, ph);
                 self.panel_back = Canvas::new(pw, ph);
                 self.panel_surface = Surface::new(pw, ph);
             }
-            bar::panel_back(&mut self.panel_back, k, &self.pal, item);
-            self.panel_item = Some(item);
+            bar::panel_back(&mut self.panel_back, k, &self.pal, item, disks);
+            self.panel_key = Some((item, disks));
         }
         self.update_list(item);
         self.panel_draw.px.copy_from_slice(&self.panel_back.px);
@@ -418,8 +431,9 @@ impl App {
     /// Puts the drawn panel on the screen with its glare where it is now.
     fn show_panel(&mut self, item: Item) {
         let k = self.layout.panel_k;
+        let disks = self.panel_disks(item);
         self.panel_lit.px.copy_from_slice(&self.panel_draw.px);
-        bar::panel_glare(&mut self.panel_lit, k, &self.pal, item, self.glare);
+        bar::panel_glare(&mut self.panel_lit, k, &self.pal, item, disks, self.glare);
         let (left, top, _, _) = self.panel_rect(item);
         let margin = PANEL_MARGIN * k;
         self.panel_surface.show(self.panel_hwnd, &self.panel_lit, left - margin, top - margin);
@@ -431,7 +445,7 @@ impl App {
         unsafe { GetCursorPos(&mut pt) };
         let (left, top, _, _) = self.panel_rect(item);
         let s = self.layout.panel_k as f32;
-        let (gx, gy, gw, gh) = bar::list_glass();
+        let (gx, gy, gw, gh) = bar::list_glass(item, self.panel_disks(item));
         let (cx, cy) = (left as f32 + (gx + gw / 2.0) * s, top as f32 + (gy + gh / 2.0) * s);
         // the reach, in design pixels, that takes the glare to its ends
         self.glare_to = (((pt.x as f32 - cx) / s / 200.0).clamp(-1.0, 1.0), ((pt.y as f32 - cy) / s / 250.0).clamp(-1.0, 1.0));
@@ -606,7 +620,7 @@ impl App {
         let item = self.panel_item()?;
         let k = self.layout.panel_k as f32;
         let (x, y) = point(lp);
-        bar::key_at(item, x as f32 / k - PANEL_MARGIN as f32, y as f32 / k - PANEL_MARGIN as f32)
+        bar::key_at(item, self.panel_disks(item), x as f32 / k - PANEL_MARGIN as f32, y as f32 / k - PANEL_MARGIN as f32)
     }
 
     fn key_down(&mut self, lp: LPARAM) {

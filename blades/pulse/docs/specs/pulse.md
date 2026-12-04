@@ -47,7 +47,11 @@ of the mock; the panels are the mocks at half again their size, on whole panel d
   the `hot` colour, and the metric's icon takes `iconHot`.
 - **The panel**: the metric's name and value, the last minute at three times the bar's dot size
   with axes
-  (and a dotted 70% line), and a footer: per-core bars and the effective clock speed (CPU);
+  (and a dotted 70% line; on disk with two or more physical disks, a two-column grid of per-disk
+  bar graphs at twice the dot size, up to 8, each with its drive letters and current active
+  percentage above ~43 seconds of history, growing the screen to fit beyond four disks; with one
+  disk, its drive letter beside `DSK`), and a
+  footer: per-core bars and the effective clock speed (CPU);
   used and total memory (memory); used and total dedicated video memory (GPU); read and write
   rates (disk); up and down rates (network). Rates in the panels carry `/S` (K/S, M/S, G/S:
   KB, MB and GB a second).
@@ -122,7 +126,8 @@ Pulse tells a running NowPlaying when its settings change.
 
 `src/metrics.rs`, sampled once a second: per-core and total CPU load and the effective clock
 speed; memory in use; GPU load (the busiest engine type, as Task Manager shows it) and dedicated
-video memory; disk active time and read and write rates; network bytes up and down on the
+video memory; per-physical-disk active time (the busiest disk for the bar's summary, sorted by
+drive letter) and total read and write rates; network bytes up and down on the
 connected physical adapters. No administrator rights; temperatures aren't shown.
 
 Per program (`src/procs.rs`), from when the pointer comes to the bar until it has been away
