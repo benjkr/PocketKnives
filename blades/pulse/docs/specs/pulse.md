@@ -55,6 +55,11 @@ of the mock; the panels are the mocks at half again their size, on whole panel d
   used and total memory (memory); used and total dedicated video memory (GPU); read and write
   rates (disk); up and down rates (network). Rates in the panels carry `/S` (K/S, M/S, G/S:
   KB, MB and GB a second).
+- **Open in Task Manager**: every panel's screen carries a key where its glass's top-left corner
+  would be, in a pocket of the ring: the ring's width round it, the glass cut back to make room.
+  It bears an external-program icon (a box open at its top right with an arrow out of it) and no
+  text. Pressing it opens Windows Task Manager (`taskmgr.exe` via `ShellExecuteExW`) and dismisses
+  the panel.
 - **Top processes and services** (design "P4" with the colour screen of "S2"; CPU, memory, GPU
   and disk panels, not the network's): under the screen, behind a parting line, the panel's
   body holds two windows: the top 7 programs, and under them the top 3 services (programs whose
@@ -85,8 +90,11 @@ of the mock; the panels are the mocks at half again their size, on whole panel d
   - A key per row: the first press selects the program (its row in inverse, its icon's cell lit,
     for 5 s); a second press on it ends every process with that name. A second press as quick as
     a double-click is ignored. A program Pulse can't end shows `ACCESS DENIED` and a padlock.
-  - The rows hold still while the pointer is on the panel or a row is selected, held or refused;
-    a program that ends meanwhile leaves its row blank.
+  - The rows hold still while the pointer is over the process list or its kill keys, or while a
+    row is selected, held or refused — lighting the round `HOLD` lamp on the `TOP PROCESSES`
+    heading row above the `×` keys column (hovering the top screen or Task Manager key keeps
+    sorting live, and the initial 0.3 s settle reading still updates the ranking once); a program
+    that ends meanwhile leaves its row blank.
 
 ## Themes
 
@@ -155,7 +163,7 @@ Pulse.exe --status [seconds]       print live readings, one line a second (defau
 Pulse.exe --top [seconds]          print the top 10 programs by CPU, memory, GPU and I/O (default 2)
 Pulse.exe --settings               print settings for PocketKnives Settings
 Pulse.exe --set key=value ...      change settings
-Pulse.exe --preview-render PATH [--theme NAME|FILE.json] [--scale 1|2|3|4] [--panel cpu|mem|gpu|dsk|net] [--live SECONDS] [--select ROW] [--deny ROW] [--press ROW]
+Pulse.exe --preview-render PATH [--theme NAME|FILE.json] [--scale 1|2|3|4] [--panel cpu|mem|gpu|dsk|net] [--live SECONDS] [--select ROW] [--deny ROW] [--press ROW|tm] [--hold]
 Pulse.exe --version
 ```
 
@@ -163,4 +171,5 @@ Pulse.exe --version
 with the design mock's sample values and programs, or with `--live`, that many
 seconds of this machine's readings. The list's icons are those of this
 machine's running programs with the rows' names. `--select`, `--deny` and `--press` show a
-list row (1–10) selected, refused, or with its key held down.
+list row (1–10) selected, refused, or with its key held down (`--press tm` holds the Task Manager
+key); `--hold` lights the list's `HOLD` lamp.

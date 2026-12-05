@@ -39,7 +39,7 @@ default-members = [
 [workspace.package]
 # PocketKnives' version: the installer's and the release tag's (installer/build.ps1,
 # installer/release.ps1), and the runner's and its settings apps'. Each blade has its own.
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.99"
 publish = false

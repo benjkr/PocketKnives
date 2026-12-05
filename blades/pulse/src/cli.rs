@@ -1,5 +1,5 @@
 //! Command-line options for `Pulse.exe`.
-use crate::bar::{self, Item, Layout};
+use crate::bar::{self, Item, Layout, PanelKey};
 use crate::model::Model;
 use crate::raster::{self, Canvas};
 use crate::settings::{self, Settings};
@@ -23,7 +23,7 @@ const HELP: &str = "Pulse \u{2014} a calculator-style system monitor strip in th
   Pulse.exe --top [seconds]          print the top 10 programs by CPU, memory, GPU and I/O (default 2)\r\n\
   Pulse.exe --set key=value ...      change settings\r\n\
   Pulse.exe --preview-render PATH [--theme NAME|FILE.json] [--scale 1|2|3|4] [--panel cpu|mem|gpu|dsk|net]\r\n                       \
-[--live SECONDS] [--select ROW] [--deny ROW] [--press ROW]\r\n                                     \
+[--live SECONDS] [--select ROW] [--deny ROW] [--press ROW|tm] [--hold]\r\n                                     \
 draw the bar with the design's sample values to a PNG\r\n\
   Pulse.exe --version                print the version";
 
@@ -104,10 +104,15 @@ fn preview(out: &mut Writer, args: &[String]) -> u32 {
         return 2;
     };
     let (mut theme_arg, mut k, mut panel, mut live) = (String::from("ivory"), 1i32, None, 0u32);
-    // The list's states, by row from 1: selected, refused, a key held down.
-    let (mut select, mut deny, mut press) = (0usize, 0usize, 0usize);
+    // The list's states, by row from 1: selected, refused, a key held down (row or `tm`), and hold.
+    let (mut select, mut deny, mut press, mut hold) = (0usize, 0usize, None::<PanelKey>, false);
     let mut i = 1;
     while i < args.len() {
+        if args[i] == "--hold" {
+            hold = true;
+            i += 1;
+            continue;
+        }
         let v = args.get(i + 1).map(String::as_str).unwrap_or("");
         match args[i].as_str() {
             "--theme" => theme_arg = String::from(v),
@@ -115,7 +120,19 @@ fn preview(out: &mut Writer, args: &[String]) -> u32 {
             "--live" => live = v.parse().unwrap_or(0).min(64),
             "--select" => select = v.parse().unwrap_or(0),
             "--deny" => deny = v.parse().unwrap_or(0),
-            "--press" => press = v.parse().unwrap_or(0),
+            "--press" => {
+                press = if v == "tm" {
+                    Some(PanelKey::TaskMgr)
+                } else {
+                    match v.parse::<usize>().ok().filter(|&r| (1..=bar::LIST_ROWS).contains(&r)) {
+                        Some(r) => Some(PanelKey::Row(r - 1)),
+                        None => {
+                            wl!(out, "--press is a row from 1 to {} or tm", bar::LIST_ROWS);
+                            return 2;
+                        }
+                    }
+                };
+            }
             "--panel" => {
                 panel = match v {
                     "cpu" => Some(Item::Cpu),
@@ -136,8 +153,8 @@ fn preview(out: &mut Writer, args: &[String]) -> u32 {
         }
         i += 2;
     }
-    if !(1..=4).contains(&k) || [select, deny, press].iter().any(|&r| r > bar::LIST_ROWS) {
-        wl!(out, "--scale is 1 to 4, and --select, --deny and --press a row from 1 to {}", bar::LIST_ROWS);
+    if !(1..=4).contains(&k) || [select, deny].iter().any(|&r| r > bar::LIST_ROWS) {
+        wl!(out, "--scale is 1 to 4, and --select and --deny a row from 1 to {}", bar::LIST_ROWS);
         return 2;
     }
     let pal = if theme_arg.ends_with(".json") {
@@ -184,7 +201,8 @@ fn preview(out: &mut Writer, args: &[String]) -> u32 {
         let rows = bar::ranking(&m, item);
         // the icons of this machine's programs with those names (the sample's have no processes)
         let icons = if live > 0 { crate::icons::for_rows(&rows, &m.last.procs) } else { crate::icons::for_rows(&rows, &crate::procs::Sampler::new().sample()) };
-        let view = bar::ListView { rows, sel: row(select), denied: row(deny), down: row(press), icons };
+        let held = bar::has_list(item) && (hold || select > 0 || deny > 0 || matches!(press, Some(PanelKey::Row(_))));
+        let view = bar::ListView { rows, sel: row(select), denied: row(deny), down: press, held, icons };
         bar::panel(&mut pc, pk, &pal, &m, item, &view);
         bar::panel_glare(&mut pc, pk, &pal, item, disks, (0.0, 0.0));
         let margin = bar::PANEL_MARGIN * pk;

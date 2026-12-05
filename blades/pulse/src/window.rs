@@ -1,7 +1,7 @@
 //! The bar's window: a strip in the main taskbar beside NowPlaying, redrawn every second, with a
 //! panel beside the tile the pointer is on. The panel stays while the pointer is on it, and its
 //! keys end programs.
-use crate::bar::{self, BAR_H, Item, Layout, ListView, PANEL_GAP, PANEL_MARGIN, PANEL_W};
+use crate::bar::{self, BAR_H, Item, Layout, ListView, PANEL_GAP, PANEL_MARGIN, PANEL_W, PanelKey};
 use crate::icons::{self, Icon};
 use crate::metrics::Collector;
 use crate::model::Model;
@@ -25,15 +25,20 @@ use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetDoubleClickTime, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
 };
-use windows_sys::Win32::UI::Shell::{ABM_NEW, ABM_REMOVE, ABN_FULLSCREENAPP, ABN_POSCHANGED, APPBARDATA, SHAppBarMessage};
+use windows_sys::Win32::UI::Shell::{
+    ABM_NEW, ABM_REMOVE, ABN_FULLSCREENAPP, ABN_POSCHANGED, APPBARDATA, SEE_MASK_ASYNCOK, SEE_MASK_FLAG_NO_UI,
+    SHAppBarMessage, SHELLEXECUTEINFOW, ShellExecuteExW,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, GWLP_USERDATA,
-    GW_HWNDPREV, GWLP_HWNDPARENT, GetCursorPos, GetMessageW, GetWindow, GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST, IDC_ARROW, KillTimer, LoadCursorW, MA_NOACTIVATE,
-    MF_CHECKED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassExW, SW_HIDE,
-    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos,
-    ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP,
-    WM_CAPTURECHANGED, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
-    WM_RBUTTONUP, WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    ASFW_ANY, AllowSetForegroundWindow, AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
+    DestroyWindow, DispatchMessageW, GW_HWNDPREV, GWLP_HWNDPARENT, GWLP_USERDATA, GetCursorPos, GetMessageW, GetWindow,
+    GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST, IDC_ARROW, KillTimer, LoadCursorW, MA_NOACTIVATE, MF_CHECKED,
+    MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassExW, SW_HIDE, SW_SHOWNORMAL,
+    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP,
+    WM_CAPTURECHANGED, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE,
+    WM_MOUSEMOVE, WM_RBUTTONUP, WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP,
 };
 use windows_sys::core::PCWSTR;
 
@@ -100,11 +105,11 @@ struct App {
     hover: Option<usize>,
     tracking: bool,
     fullscreen: bool,
-    /// The process list: what it shows, the item it's for, whether the pointer is on the panel
-    /// (the rows hold still then), and when the selection and the refusal began.
+    /// The process list: what it shows, the item it's for, whether the pointer is over the list
+    /// or its kill keys (the rows hold still then), and when the selection and the refusal began.
     list: ListView,
     list_item: Option<Item>,
-    on_panel: bool,
+    on_list: bool,
     sel_at: u64,
     /// While programs are read: since when, and until when without the pointer coming back.
     procs_from: u64,
@@ -171,7 +176,7 @@ pub fn run() -> u32 {
         fullscreen: false,
         list: ListView::default(),
         list_item: None,
-        on_panel: false,
+        on_list: false,
         sel_at: 0,
         procs_from: 0,
         procs_until: 0,
@@ -457,9 +462,9 @@ impl App {
         self.show_panel(item);
     }
 
-    /// The list's rows and states for `item` now. The rows hold still while the pointer is on
-    /// the panel or anything is selected, held or refused, so a key never moves under it; then
-    /// a program that ends leaves its row blank.
+    /// The list's rows and states for `item` now. The rows hold still while the pointer is over
+    /// the list or its kill keys, or while anything is selected, held or refused, so a key never
+    /// moves under it; then a program that ends leaves its row blank.
     fn update_list(&mut self, item: Item) {
         if self.list_item != Some(item) {
             self.list = ListView::default();
@@ -475,7 +480,9 @@ impl App {
         if bar::has_list(item) && self.model.last.procs.is_empty() {
             self.fill_procs();
         }
-        let still = self.on_panel || self.list.sel.is_some() || self.list.down.is_some() || self.list.denied.is_some();
+        let row_down = matches!(self.list.down, Some(PanelKey::Row(_)));
+        let still = self.on_list || self.list.sel.is_some() || row_down || self.list.denied.is_some();
+        self.list.held = bar::has_list(item) && still;
         if !still || self.list.rows.iter().all(String::is_empty) {
             self.list.rows = bar::ranking(&self.model, item);
             self.list.icons = self.list.rows.clone().iter().map(|n| self.icon(n)).collect();
@@ -509,11 +516,15 @@ impl App {
         }
     }
 
-    /// The second reading [`fill_procs`] asked for.
+    /// The second reading [`fill_procs`] asked for. Re-ranks once even if the pointer already
+    /// entered the list during the settle window, unless a row is selected, held or refused.
     fn settle_procs(&mut self) {
         unsafe { KillTimer(self.hwnd, TIMER_PROCS) };
         if self.procs_until > ms() {
             self.model.last.procs = self.collector.sample_procs();
+            if self.list.sel.is_none() && !matches!(self.list.down, Some(PanelKey::Row(_))) && self.list.denied.is_none() {
+                self.list.rows.clear();
+            }
             self.draw_panel();
         }
     }
@@ -543,7 +554,7 @@ impl App {
             return;
         }
         self.hover = hover;
-        self.on_panel = false;
+        self.on_list = false;
         unsafe {
             if hover.is_some() {
                 SetTimer(self.hwnd, TIMER_POINTER, POINTER_MS, None);
@@ -559,23 +570,24 @@ impl App {
         let k = self.layout.k;
         let (bx, by) = (x - self.origin.0, y - self.origin.1);
         let mut hover = if by >= 0 && by < BAR_H * k { self.layout.hit(bx as f32 / k as f32, by as f32 / k as f32) } else { None };
-        let mut on_panel = false;
+        let mut on_list = false;
         if let Some(item) = self.panel_item() {
             let (l, t, r, b) = self.panel_rect(item);
             // the panel, the bar and the gap between them
             let (top, bottom) = (t.min(self.origin.1), b.max(self.origin.1 + BAR_H * k));
             if x >= l && x < r && y >= top && y < bottom && (hover.is_none() || hover == self.hover) {
                 hover = self.hover;
-                on_panel = y >= t && y < b;
+                let pk = self.layout.panel_k as f32;
+                on_list = bar::in_list(item, self.panel_disks(item), (x - l) as f32 / pk, (y - t) as f32 / pk);
             }
         }
-        let was_on_panel = self.on_panel;
+        let was_on_list = self.on_list;
         if hover != self.hover {
             self.set_hover(hover);
-            self.on_panel = on_panel;
+            self.on_list = on_list;
             self.draw();
-        } else if on_panel != was_on_panel {
-            self.on_panel = on_panel;
+        } else if on_list != was_on_list {
+            self.on_list = on_list;
             self.draw_panel();
         }
     }
@@ -592,10 +604,10 @@ impl App {
         if self.list.down.is_none() {
             self.follow_cursor();
         }
-        let (sel, denied) = (self.list.sel, self.list.denied);
+        let (sel, denied, held) = (self.list.sel, self.list.denied, self.list.held);
         if let Some(item) = self.panel_item() {
             self.update_list(item);
-            if (self.list.sel, self.list.denied) != (sel, denied) {
+            if (self.list.sel, self.list.denied, self.list.held) != (sel, denied, held) {
                 self.draw_panel();
             }
             if bar::has_list(item) {
@@ -616,7 +628,7 @@ impl App {
     }
 
     /// The key under a point in the panel window (device pixels).
-    fn key_at(&self, lp: LPARAM) -> Option<usize> {
+    fn key_at(&self, lp: LPARAM) -> Option<PanelKey> {
         let item = self.panel_item()?;
         let k = self.layout.panel_k as f32;
         let (x, y) = point(lp);
@@ -624,20 +636,35 @@ impl App {
     }
 
     fn key_down(&mut self, lp: LPARAM) {
-        if let Some(i) = self.key_at(lp).filter(|&i| self.running(i)) {
-            self.list.down = Some(i);
+        let key = self.key_at(lp).filter(|k| match *k {
+            PanelKey::Row(i) => self.running(i),
+            PanelKey::TaskMgr => true,
+        });
+        if let Some(k) = key {
+            self.list.down = Some(k);
             unsafe { SetCapture(self.panel_hwnd) };
             self.draw_panel();
         }
     }
 
     fn key_up(&mut self, lp: LPARAM) {
-        let Some(i) = self.list.down.take() else { return };
+        let Some(key) = self.list.down.take() else { return };
         unsafe { ReleaseCapture() };
-        if self.key_at(lp) == Some(i) {
-            self.press(i);
+        if self.key_at(lp) == Some(key) {
+            match key {
+                PanelKey::Row(i) => {
+                    self.press(i);
+                    self.draw_panel();
+                }
+                PanelKey::TaskMgr => {
+                    open_task_manager();
+                    self.set_hover(None);
+                    self.draw();
+                }
+            }
+        } else {
+            self.draw_panel();
         }
-        self.draw_panel();
     }
 
     /// X on row `i`: the first press selects its program, a second press on the selected row
@@ -698,6 +725,20 @@ impl App {
                 notify_nowplaying();
             }
         }
+    }
+}
+
+/// Launches Windows Task Manager (or brings an open one to the front). Uses `ShellExecuteExW`
+/// because `taskmgr.exe` requests elevation under UAC (`CreateProcessW` would fail with 740).
+fn open_task_manager() {
+    let mut info: SHELLEXECUTEINFOW = unsafe { core::mem::zeroed() };
+    info.cbSize = core::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+    info.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_ASYNCOK;
+    info.lpFile = w!("taskmgr.exe");
+    info.nShow = SW_SHOWNORMAL;
+    unsafe {
+        AllowSetForegroundWindow(ASFW_ANY);
+        ShellExecuteExW(&mut info);
     }
 }
 
