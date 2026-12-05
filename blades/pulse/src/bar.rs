@@ -27,7 +27,7 @@ const GRAPH_H: usize = 19;
 /// The hover panel: its size and the room round it for its shadow, in the panel's design pixels,
 /// and the gap beside it in the bar's.
 pub const PANEL_W: i32 = 224;
-pub const PANEL_H: i32 = 142;
+pub const PANEL_H: i32 = 142 + KEY_HEAD as i32;
 pub const PANEL_GAP: i32 = 4;
 pub const PANEL_MARGIN: i32 = 36;
 /// The panel's readouts: the bar's digits, half again as big.
@@ -556,9 +556,9 @@ fn screen_extra(item: Item, disks: usize) -> i32 {
 }
 
 /// The panel's height in its design pixels: the screen (grown when showing multiple disks), and
-/// under a parting line either the process list or (for network) the Task Manager key strip.
+/// for a metric with a process list, the list's part of the body under it.
 pub fn panel_h(item: Item, disks: usize) -> i32 {
-    PANEL_H + screen_extra(item, disks) + if has_list(item) { LIST_H } else { NET_BAR_H }
+    PANEL_H + screen_extra(item, disks) + if has_list(item) { LIST_H } else { 0 }
 }
 
 /// The panel canvas's size in device pixels: the panel and the room for its shadow.
@@ -574,11 +574,23 @@ pub fn panel(c: &mut Canvas, k: i32, pal: &Palette, m: &Model, item: Item, list:
     panel_front(c, k, pal, m, item, list);
 }
 
+/// The screen's glass from the panel's edges, and the ring round it.
+const GLASS_IN: f32 = 7.0;
+const RING: f32 = 3.0;
+/// The Task Manager key's pocket: the key stands where the glass's top-left corner would be, the
+/// ring carried round it at the ring's own width (under the key's wall too), so the glass is cut
+/// back by the pocket; the pocket's corner on the glass is the key's own, a ring's width out. The
+/// screen's content starts `KEY_HEAD` lower than it would without the pocket, clear of it.
+const POCKET_W: f32 = KEY_W + RING;
+const POCKET_H: f32 = KEY_H + KEY_WALL + RING;
+const POCKET_R: f32 = KEY_R + RING;
+const KEY_HEAD: f32 = 5.0;
+
 /// The screen's glass and where its content goes: (x, y, width) of the content.
 fn screen_box(extra: i32) -> (f32, f32, f32, f32, f32, f32, f32) {
     let (px, py) = (PANEL_MARGIN as f32, PANEL_MARGIN as f32);
-    let (gx, gy, gw, gh) = (px + 7.0, py + 7.0, PANEL_W as f32 - 14.0, (PANEL_H + extra) as f32 - 14.0);
-    (gx, gy, gw, gh, gx + 6.0, gy + 6.0, gw - 12.0)
+    let (gx, gy, gw, gh) = (px + GLASS_IN, py + GLASS_IN, PANEL_W as f32 - 2.0 * GLASS_IN, (PANEL_H + extra) as f32 - 2.0 * GLASS_IN);
+    (gx, gy, gw, gh, gx + 6.0, gy + 6.0 + KEY_HEAD, gw - 12.0)
 }
 
 /// What of `item`'s panel never changes, drawn over the whole of `c`: its shadow, the plastic and
@@ -607,9 +619,11 @@ pub fn panel_back(c: &mut Canvas, k: i32, pal: &Palette, item: Item, disks: usiz
     body.poly(raster::round_rect(px, py, pw, ph, 7.5));
     pen.plate(&body, py, py + ph);
 
-    footer_back(&mut pen, px, py + extra as f32, has_list(item));
+    if has_list(item) {
+        list_back(&mut pen, px, py + extra as f32);
+    }
 
-    // the screen, in its ring
+    // the screen, in its ring; the glass's top-left corner is the Task Manager key's pocket
     let (gx, gy, gw, gh, cx, cy, cw) = screen_box(extra);
     let rr = |x: f32, y: f32, w: f32, h: f32, r: f32| {
         let mut p = Path::new();
@@ -617,8 +631,8 @@ pub fn panel_back(c: &mut Canvas, k: i32, pal: &Palette, item: Item, disks: usiz
         p
     };
     pen.fill(&rr(gx, gy + 4.0, gw, gh, 3.0), pal.panel_ring_lip);
-    pen.fill(&rr(gx - 3.0, gy - 3.0, gw + 6.0, gh + 6.0, 6.0), pal.panel_ring);
-    let gls = rr(gx, gy, gw, gh, 3.0);
+    pen.fill(&rr(gx - RING, gy - RING, gw + 2.0 * RING, gh + 2.0 * RING, 6.0), pal.panel_ring);
+    let gls = poly(&[(POCKET_W, 0.0, 3.0), (gw, 0.0, 3.0), (gw, gh, 3.0), (0.0, gh, 3.0), (0.0, POCKET_H, 3.0), (POCKET_W, POCKET_H, POCKET_R)], gx, gy);
     pen.fill_grad(&gls, &[(gy, pal.glass_top), (gy + gh, pal.glass_bottom)]);
     pen.glass_detail(&gls);
     let net = item == Item::Net;
@@ -661,12 +675,7 @@ pub fn panel_front(c: &mut Canvas, k: i32, pal: &Palette, m: &Model, item: Item,
         pen.bitmap(&b, cx + cw - b.w as f32, cy + 14.0, 1);
     } else {
         let r = lcd::readout(&pct_text(val), "888%", &LARGE, false, 0).scaled(PANEL_DIGITS);
-        let rx = cx + cw - libm::ceilf(r.w);
-        pen.readout(&r, rx, cy);
-        if list.held {
-            let b = badge("HOLD");
-            pen.bitmap(&b, rx - b.w as f32 - 6.0, cy + 12.0, 1);
-        }
+        pen.readout(&r, cx + cw - libm::ceilf(r.w), cy);
     }
 
     // per-disk 2-column grid of 2x bar graphs when 2+ disks, otherwise 3x with axes
@@ -797,8 +806,7 @@ pub fn panel_front(c: &mut Canvas, k: i32, pal: &Palette, m: &Model, item: Item,
         }
         x += if matches!(f, Foot::Spacer) { sp } else { f.w() } + FOOT_GAP;
     }
-    let tm_y = py + extra as f32 + TM_KEY_Y;
-    pen.key(px + KEY_X, tm_y, KEY_W, KEY_H, KEY_R, KEY_WALL, &external_icon(), list.down == Some(PanelKey::TaskMgr));
+    pen.key(px + GLASS_IN, py + GLASS_IN, KEY_W, KEY_H, KEY_R, KEY_WALL, &external_icon(), list.down == Some(PanelKey::TaskMgr));
     if has_list(item) {
         list_front(&mut pen, px, py + extra as f32, m, item, list);
     }
@@ -815,11 +823,6 @@ pub const LIST_ROWS: usize = 10;
 const APP_ROWS: usize = 7;
 /// The list's part of the body under the screen: the parting line, each window under its heading.
 const LIST_H: i32 = 236;
-/// The Task Manager key strip under the screen on panels without a process list (network).
-const NET_BAR_H: i32 = 28;
-/// The Task Manager key's top from the panel's top left (with no extra disk rows), aligned with
-/// the `TOP PROCESSES` heading row.
-const TM_KEY_Y: f32 = 152.0;
 /// A window of the list: its engraved heading, its glass's top (from the panel's top left), its
 /// first row and how many.
 struct Window {
@@ -829,9 +832,11 @@ struct Window {
     rows: usize,
 }
 const WINDOWS: [Window; 2] = [
-    Window { heading: "TOP PROCESSES", y: 171.0, first: 0, rows: APP_ROWS },
-    Window { heading: "TOP SERVICES", y: 171.0 + glass_h(APP_ROWS) + WINDOW_GAP + HEADING_UP, first: APP_ROWS, rows: LIST_ROWS - APP_ROWS },
+    Window { heading: "TOP PROCESSES", y: LIST_Y, first: 0, rows: APP_ROWS },
+    Window { heading: "TOP SERVICES", y: LIST_Y + glass_h(APP_ROWS) + WINDOW_GAP + HEADING_UP, first: APP_ROWS, rows: LIST_ROWS - APP_ROWS },
 ];
+/// The first window's glass's top, under the screen.
+const LIST_Y: f32 = PANEL_H as f32 + 29.0;
 /// A heading's top above its window's glass, and the plastic between a window and the next heading.
 const HEADING_UP: f32 = 17.0;
 const WINDOW_GAP: f32 = 10.0;
@@ -860,6 +865,14 @@ const KEY_W: f32 = 16.0;
 const KEY_H: f32 = 10.0;
 const KEY_R: f32 = 3.0;
 const KEY_WALL: f32 = 2.0;
+/// The hold lamp, on the `TOP PROCESSES` heading row: an engraved `HOLD` before the keys' column
+/// and, in that column, a round lamp behind a lens of the cover glass's black. The lens's left
+/// edge, its top below the heading's, its diameter, and how far its glow reaches over the plastic.
+const HOLD: &str = "HOLD";
+const LAMP_X: f32 = 205.0;
+const LAMP_DY: f32 = 1.0;
+const LAMP_D: i32 = 6;
+const LAMP_GLOW: f32 = 9.0;
 /// Bitmap columns: a name's and its characters, the bar's left and (for a one-letter unit) width,
 /// the value's right edge.
 const NAME_X: i32 = 24;
@@ -911,7 +924,7 @@ pub struct ListView {
     pub denied: Option<usize>,
     /// The key held down.
     pub down: Option<PanelKey>,
-    /// Whether the list's sort order is currently held still (shows the `HOLD` badge on glass).
+    /// Whether the list's sort order is currently held still (lights the `HOLD` lamp).
     pub held: bool,
     /// The rows' programs' icons, none for a program without a readable one.
     pub icons: Vec<Option<Icon>>,
@@ -929,15 +942,17 @@ pub fn in_list(item: Item, disks: usize, x: f32, y: f32) -> bool {
 }
 
 /// The key at a point in the panel (design pixels from the panel's top left): the Task Manager
-/// key on every panel, or a list row's whole height across its kill key and the tick before it.
+/// key on every panel, anywhere in its pocket and the ring round it, or a list row's whole height
+/// across its kill key and the tick before it.
 pub fn key_at(item: Item, disks: usize, x: f32, y: f32) -> Option<PanelKey> {
-    let y = y - screen_extra(item, disks) as f32;
-    if (KEY_X - 2.0..KEY_X + KEY_W + 2.0).contains(&x) && (TM_KEY_Y - 2.0..TM_KEY_Y + KEY_H + KEY_WALL + 2.0).contains(&y) {
+    let pocket = GLASS_IN - RING;
+    if (pocket..GLASS_IN + POCKET_W).contains(&x) && (pocket..GLASS_IN + POCKET_H).contains(&y) {
         return Some(PanelKey::TaskMgr);
     }
     if !has_list(item) || !(TICK_X..KEY_X + KEY_W + 2.0).contains(&x) {
         return None;
     }
+    let y = y - screen_extra(item, disks) as f32;
     (0..LIST_ROWS).find(|&i| (row_top(i) + 1.0..row_top(i) + 1.0 + ROW_PITCH as f32).contains(&y)).map(PanelKey::Row)
 }
 
@@ -1029,35 +1044,16 @@ fn text_right(b: &mut Bitmap, s: &str, xr: i32, y: i32, v: u8) {
     text_at(b, s, xr - lcd::text_w(s) as i32, y, v);
 }
 
-/// An inverted pixel-font annunciator badge (e.g. `HOLD`), with 1px corners cut off.
-fn badge(s: &str) -> Bitmap {
-    let tw = lcd::text_w(s);
-    let (w, h) = (tw + 4, lcd::GLYPH_H + 2);
-    let mut b = Bitmap::new(w, h);
-    for y in 0..h {
-        for x in 0..w {
-            if (x == 0 || x == w - 1) && (y == 0 || y == h - 1) {
-                continue;
-            }
-            b.a[y * w + x] = lcd::LIT;
-        }
-    }
-    text_at(&mut b, s, 2, 1, lcd::OFF);
-    b
-}
-
-/// The external-program icon (square with a diagonal arrow out its top-right), in a 7x7 box.
+/// The Task Manager key's legend, another program: a box open at its top right and an arrow out of
+/// it, 6 x 6 like the kill keys' so it sits on its cap as theirs does, the box and the arrow's head
+/// in whole pixels and its shaft through pixel centres.
 fn external_icon() -> Path {
     let mut p = Path::new();
-    // Open square: top-left stub, left side, bottom side, right-bottom stub.
-    p.poly(raster::rect_path(0.0, 1.0, 3.0, 1.0));
-    p.poly(raster::rect_path(0.0, 1.0, 1.0, 6.0));
-    p.poly(raster::rect_path(0.0, 6.0, 6.0, 1.0));
-    p.poly(raster::rect_path(5.0, 4.0, 1.0, 3.0));
-    // Diagonal arrow pointing top-right out of the box.
-    p.poly(raster::rect_path(4.0, 0.0, 3.0, 1.0));
-    p.poly(raster::rect_path(6.0, 0.0, 1.0, 3.0));
-    raster::stroke_polyline(&mut p, &[(2.5, 4.5), (6.4, 0.6)], 1.05);
+    // the box (top stub, left, bottom, right stub), then the arrow's head
+    for (x, y, w, h) in [(0.0, 1.0, 2.0, 1.0), (0.0, 1.0, 1.0, 5.0), (0.0, 5.0, 5.0, 1.0), (4.0, 4.0, 1.0, 2.0), (3.0, 0.0, 3.0, 1.0), (5.0, 0.0, 1.0, 3.0)] {
+        p.poly(raster::rect_path(x, y, w, h));
+    }
+    raster::stroke_polyline(&mut p, &[(2.0, 4.0), (5.5, 0.5)], 1.1);
     p
 }
 
@@ -1111,10 +1107,10 @@ fn list_bitmap(m: &Model, item: Item, v: &ListView, w: &Window) -> Bitmap {
     b
 }
 
-/// The body under the screen that never changes: a parting line, the Task Manager key's engraved
-/// label, and (when `with_list` is true) each list window's engraved heading and row numbers, its
-/// ring and glass, and the engraved ticks before each kill key. (px, py) is the panel's top left.
-fn footer_back(pen: &mut Pen, px: f32, py: f32, with_list: bool) {
+/// The list's part of the body that never changes: a parting line under the screen; for each
+/// window its engraved heading and row numbers, its ring and glass; the engraved tick before
+/// each key. (px, py) is the panel's top left.
+fn list_back(pen: &mut Pen, px: f32, py: f32) {
     let pal = *pen.pal;
     let line = |y: f32| {
         let mut p = Path::new();
@@ -1124,14 +1120,10 @@ fn footer_back(pen: &mut Pen, px: f32, py: f32, with_list: bool) {
     pen.fill(&line(PANEL_H as f32 + 2.0), pal.plate_edge_bottom);
     pen.fill(&line(PANEL_H as f32 + 3.0), pal.plate_edge_top);
     let f = Face::new();
-    let label_y = py + WINDOWS[0].y - HEADING_UP;
-    if with_list {
-        let lbl = "TASK MGR";
-        pen.letter(&f, lbl, px + KEY_X - 5.0 - f.width(lbl), label_y);
-    } else {
-        pen.letter(&f, "TASK MANAGER", px + 8.0, label_y);
-        return;
-    }
+    // the hold lamp, dark, and its engraved legend on the first heading row
+    let hold_y = py + WINDOWS[0].y - HEADING_UP;
+    pen.letter(&f, HOLD, px + KEY_X - 5.0 - f.width(HOLD), hold_y);
+    lamp(pen, px + LAMP_X, hold_y + LAMP_DY, false);
     let rr = |x: f32, y: f32, w: f32, h: f32, r: f32| {
         let mut p = Path::new();
         p.poly(raster::round_rect(x, y, w, h, r));
@@ -1161,8 +1153,55 @@ fn footer_back(pen: &mut Pen, px: f32, py: f32, with_list: bool) {
     pen.engrave(&ticks);
 }
 
-/// The list's moving parts: the windows' content and the keys (one may be held down).
+/// A disc of whole design pixels, `d` across, its box's top left at (x, y): sharp at any scale.
+fn pixel_disc(x: f32, y: f32, d: i32) -> Path {
+    let r = d as f32 / 2.0;
+    let mut p = Path::new();
+    for i in 0..d {
+        let dy = i as f32 + 0.5 - r;
+        let inset = libm::floorf(r - libm::sqrtf(r * r - dy * dy) + 0.5);
+        p.poly(raster::rect_path(x + inset, y + i as f32, d as f32 - 2.0 * inset, 1.0));
+    }
+    p
+}
+
+/// The hold lamp, its lens's box's top left at (x, y): the highlight under its bezel, the bezel
+/// and the lens with a glint along its top; lit, the lamp behind it, its bright middle and its
+/// glow on the plastic.
+fn lamp(pen: &mut Pen, x: f32, y: f32, lit: bool) {
+    let pal = *pen.pal;
+    if lit {
+        let k = pen.k;
+        let (cx, cy, reach) = ((x + LAMP_D as f32 / 2.0) * k, (y + LAMP_D as f32 / 2.0) * k, LAMP_GLOW * k);
+        for gy in (cy - reach) as i32..(cy + reach) as i32 {
+            for gx in (cx - reach) as i32..(cx + reach) as i32 {
+                let (dx, dy) = (gx as f32 + 0.5 - cx, gy as f32 + 0.5 - cy);
+                let d = libm::sqrtf(dx * dx + dy * dy) / reach;
+                if d < 1.0 {
+                    pen.c.dot(gx, gy, pal.app_deny, 0.55 * (1.0 - d) * (1.0 - d));
+                }
+            }
+        }
+    }
+    pen.fill(&pixel_disc(x - 1.0, y, LAMP_D + 2), pal.panel_ring_lip);
+    pen.fill(&pixel_disc(x - 1.0, y - 1.0, LAMP_D + 2), pal.panel_ring);
+    pen.fill(&pixel_disc(x, y, LAMP_D), if lit { pal.app_deny } else { pal.cover_mask });
+    let mut glint = Path::new();
+    glint.poly(raster::rect_path(x + 1.0, y, LAMP_D as f32 - 2.0, 1.0));
+    pen.fill(&glint, pal.cover_edge);
+    if lit {
+        let mut core = Path::new();
+        core.poly(raster::rect_path(x + 2.0, y + 2.0, LAMP_D as f32 - 4.0, LAMP_D as f32 - 4.0));
+        pen.fill(&core, pal.app_sel.with_alpha(0.6));
+    }
+}
+
+/// The list's moving parts: the hold lamp, the windows' content and the keys (one may be held
+/// down).
 fn list_front(pen: &mut Pen, px: f32, py: f32, m: &Model, item: Item, v: &ListView) {
+    if v.held {
+        lamp(pen, px + LAMP_X, py + WINDOWS[0].y - HEADING_UP + LAMP_DY, true);
+    }
     for w in &WINDOWS {
         let (gx, gy) = (px + LW_X, py + w.y);
         pen.bitmap(&list_bitmap(m, item, v, w), gx + LB_IN, gy + LB_IN, 1);

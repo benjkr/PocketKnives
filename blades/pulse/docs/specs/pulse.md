@@ -55,13 +55,13 @@ of the mock; the panels are the mocks at half again their size, on whole panel d
   used and total memory (memory); used and total dedicated video memory (GPU); read and write
   rates (disk); up and down rates (network). Rates in the panels carry `/S` (K/S, M/S, G/S:
   KB, MB and GB a second).
-- **Open in Task Manager**: under the screen, behind a parting line, every panel carries an
-  engraved label (`TASK MGR` on the `TOP PROCESSES` heading row; `TASK MANAGER` in a matching
-  strip on the network panel) and a key right-aligned with the list's `×` column, bearing an
-  external-program icon (open square with a top-right diagonal arrow). Pressing it opens Windows
-  Task Manager (`taskmgr.exe` via `ShellExecuteExW`) and dismisses the panel.
+- **Open in Task Manager**: every panel's screen carries a key where its glass's top-left corner
+  would be, in a pocket of the ring: the ring's width round it, the glass cut back to make room.
+  It bears an external-program icon (a box open at its top right with an arrow out of it) and no
+  text. Pressing it opens Windows Task Manager (`taskmgr.exe` via `ShellExecuteExW`) and dismisses
+  the panel.
 - **Top processes and services** (design "P4" with the colour screen of "S2"; CPU, memory, GPU
-  and disk panels, not the network's): under that parting line, the panel's
+  and disk panels, not the network's): under the screen, behind a parting line, the panel's
   body holds two windows: the top 7 programs, and under them the top 3 services (programs whose
   processes run in session 0, where services and the system run; the same name in a user's
   session and in session 0 counts as two). A part with fewer programs has blank rows. What can
@@ -91,9 +91,10 @@ of the mock; the panels are the mocks at half again their size, on whole panel d
     for 5 s); a second press on it ends every process with that name. A second press as quick as
     a double-click is ignored. A program Pulse can't end shows `ACCESS DENIED` and a padlock.
   - The rows hold still while the pointer is over the process list or its kill keys, or while a
-    row is selected, held or refused — showing an inverted `HOLD` badge on the top screen's glass
-    (hovering the top screen or Task Manager key keeps sorting live, and the initial 0.3 s settle
-    reading still updates the ranking once); a program that ends meanwhile leaves its row blank.
+    row is selected, held or refused — lighting the round `HOLD` lamp on the `TOP PROCESSES`
+    heading row above the `×` keys column (hovering the top screen or Task Manager key keeps
+    sorting live, and the initial 0.3 s settle reading still updates the ranking once); a program
+    that ends meanwhile leaves its row blank.
 
 ## Themes
 
@@ -171,4 +172,4 @@ with the design mock's sample values and programs, or with `--live`, that many
 seconds of this machine's readings. The list's icons are those of this
 machine's running programs with the rows' names. `--select`, `--deny` and `--press` show a
 list row (1–10) selected, refused, or with its key held down (`--press tm` holds the Task Manager
-key); `--hold` shows the list's `HOLD` badge.
+key); `--hold` lights the list's `HOLD` lamp.
