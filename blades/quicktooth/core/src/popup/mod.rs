@@ -1,18 +1,15 @@
-//! The menu's header while the buds' place is known (docs/specs/tray.md): the device name,
-//! centred; a line-art picture of the case with the buds where they are (nested in the
-//! open case, or standing beside it once out); and a battery gauge with its level under each bud
-//! and the case. In the menu's own colours (Windows 11, dark or light). The core draws the
-//! picture; the host draws the text items on it in Segoe UI (it owns the fonts).
-//!
-//! Laid out in 96-DPI pixels and drawn at `scale`.
+//! QuickTooth's popup. The core draws each row in 96-DPI coordinates at the taskbar scale.
+//! The hosts supply the fonts and the native menu loop (docs/specs/tray.md).
 use crate::battery::Pods;
 use crate::icon::case::{ring, rounded};
-use crate::icon::glyph::{Pt, parse_tones};
+use crate::icon::glyph::Pt;
 use crate::icon::raster::{Canvas, Clip, Rgb, Xf, over};
 use crate::math::max;
 pub use motion::{Led, Motion, Pose};
+pub use rows::{Font, Frame, Row, Text, row};
 
 mod motion;
+mod rows;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -39,58 +36,38 @@ pub enum Align {
     Right,
 }
 
-/// A text item for the host to draw: Segoe UI at `size` px, its baseline at `y` (both hosts agree
-/// on a baseline; GDI's text top includes the font's internal leading), aligned on `x`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Text {
-    pub x: i32,
-    pub y: i32,
-    pub size: i32,
-    pub text: String,
-    pub bold: bool,
-    pub align: Align,
-    /// `0xRRGGBB`.
-    pub color: u32,
-}
-
-/// The header: opaque BGRA pixels, top-down, on the menu's background, and the text to draw on them.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Header {
-    /// The scaling it was drawn at (1 = 96 DPI).
-    pub scale: f64,
-    pub width: i32,
-    pub height: i32,
-    /// The menu's background, `0xRRGGBB` (the host fills any room around the picture with it).
-    pub background: u32,
-    pub bgra: Vec<u8>,
-    pub texts: Vec<Text>,
-}
-
-/// The menu's colours (background measured on Windows 11; the rest Fluent's).
 struct Palette {
     bg: u32,
+    border: u32,
+    hot: u32,
+    rule: u32,
     text: u32,
-    /// A level's label (Buds, Case, L, R).
-    label: u32,
+    secondary: u32,
     disabled: u32,
     ink: u32,
+    accent: u32,
     ok: u32,
     warn: u32,
 }
 
-const DARK: Palette = Palette { bg: 0x2C2C2C, text: 0xFFFFFF, label: 0xD2D2D2, disabled: 0x6D6D6D, ink: 0xF2F2F2, ok: 0x6CCB5F, warn: 0xFFA348 };
-const LIGHT: Palette = Palette { bg: 0xF9F9F9, text: 0x000000, label: 0x5F5F5F, disabled: 0x9F9F9F, ink: 0x282828, ok: 0x0F7B0F, warn: 0xC2500A };
+const DARK: Palette = Palette {
+    bg: 0x202226, hot: 0x33363C, rule: 0x393C41, text: 0xF6F7FA, secondary: 0xC0C5CE,
+    disabled: 0x9298A3, border: 0x44464B, ink: 0xF2F2F2, accent: 0x81C9FF, ok: 0x6CCB5F, warn: 0xFFA348,
+};
+const LIGHT: Palette = Palette {
+    bg: 0xFAFBFC, hot: 0xE9EDF1, rule: 0xE0E3E7, text: 0x191B20, secondary: 0x505863,
+    disabled: 0x747A83, border: 0xD6D9DE, ink: 0x282828, accent: 0x006AB5, ok: 0x0F7B0F, warn: 0xC2500A,
+};
 
-const WIDTH: f64 = 236.0;
-const HEIGHT: f64 = 102.0;
+const WIDTH: f64 = 274.0;
+const HEIGHT: f64 = 126.0;
 const MID: f64 = WIDTH / 2.0;
-/// The gauges' row, and each gauge's size.
-const GAUGE_Y: f64 = 83.0;
+const GAUGE_Y: f64 = 102.0;
 const GAUGE_W: f64 = 16.0;
 const GAUGE_H: f64 = 10.0;
 const TEXT_SIZE: f64 = 12.0;
 
-/// The layers, in drawing order: the line art, the green and orange levels, then the bolts.
+/// Only the battery strip needs these four layers.
 struct Layers {
     ink: Canvas,
     ok: Canvas,
@@ -98,39 +75,45 @@ struct Layers {
     top: Canvas,
 }
 
+pub fn scale(icon_size: i32) -> f64 {
+    icon_size.max(16) as f64 / 16.0
+}
+
+pub(crate) fn gap(icon_size: i32) -> i32 {
+    round(8.0 * scale(icon_size))
+}
+
 /// The header at `scale` (1 = 96 DPI), at rest.
-pub fn header(info: &HeaderInfo, scale: f64) -> Header {
+pub fn header(info: &HeaderInfo, scale: f64) -> Frame {
     header_posed(info, scale, &Motion::rest(info.pods).pose())
 }
 
 /// The header at `scale`, one frame of its motion.
-pub fn header_posed(info: &HeaderInfo, scale: f64, pose: &Pose) -> Header {
+pub fn header_posed(info: &HeaderInfo, scale: f64, pose: &Pose) -> Frame {
     let c = if info.light { &LIGHT } else { &DARK };
-    let (w, h) = (round(WIDTH * scale), round(HEIGHT * scale));
-    let xf = Xf::new(scale, 0.0, 0.0);
-    let mut l = Layers { ink: Canvas::rect(w, h), ok: Canvas::rect(w, h), warn: Canvas::rect(w, h), top: Canvas::rect(w, h) };
-    let mut texts = Vec::new();
-    let mut text = |x: f64, baseline: f64, s: &str, bold: bool, align: Align, color: u32| {
-        texts.push(Text { x: round(x * scale), y: round(baseline * scale), size: round(TEXT_SIZE * scale), text: s.into(), bold, align, color })
-    };
-    text(MID, 16.0, &info.name, true, Align::Center, c.text);
+    let mut frame = Frame::new(HEIGHT, scale, c);
+    frame.title(&info.name, c);
 
     // The picture: the case, centred (open while a bud is in it, closed and faint once both are
     // out); a bud that's out stands beside it.
-    let mut bgra: Vec<u8> = [(c.bg & 0xFF) as u8, ((c.bg >> 8) & 0xFF) as u8, (c.bg >> 16) as u8, 0xFF].repeat((w * h) as usize);
-    let mut paint = Painter { bgra: &mut bgra, canvas: Canvas::rect(w, h), connected: info.connected, light: info.light, led: pose.led };
+    let canvas = Canvas::rect(frame.width, frame.height);
+    let mut paint = Painter { bgra: &mut frame.bgra, canvas, connected: info.connected, light: info.light, led: pose.led };
     // How far each bud is out (0 seated, 1 standing beside the case), eased: what the layout follows.
     let (gl, gr) = (smoothstep(0.35, 1.0, pose.left.0), smoothstep(0.35, 1.0, pose.right.0));
     // The case is centred while both buds are in; as a bud comes out it slides to the right and the
     // buds stand on the left.
-    let case_x = lerp(MID, CASE_SIDE_X, gl.max(gr));
-    let case = Place::art(CASE_BOUNDS, CASE_W, case_x - CASE_W / 2.0, PIC_Y + 4.0 + pose.drop, scale);
+    let travel = gl.max(gr);
+    // One out: the case sits over the two readings for the seated bud and the case itself.
+    // With both out the case slides the rest of the way to its own reading.
+    let both = gl.min(gr);
+    let case_x = lerp(MID, (BUD_OUT_X.1 + CASE_SIDE_X) / 2.0, travel) + both * (CASE_SIDE_X - BUD_OUT_X.1) / 2.0;
+    let case = Place::art(CASE_BOUNDS, CASE_W, case_x - CASE_W / 2.0, MODEL_BASE - crate::math::round(CASE_H) + pose.drop, scale);
     // The lid drawing nearest the lid's angle, and where it cuts off seated buds (case units).
     let (back, front, lid_edge) = match pose.lid {
         a if a < 14.0 => (None, CASE_CLOSED, None),
-        a if a < 42.0 => (Some(CASE_LID_30), CASE_OPEN_FRONT, Some(LID_30_EDGE)),
-        a if a < 66.0 => (Some(CASE_LID_54), CASE_OPEN_FRONT, None),
-        a if a < 90.0 => (Some(CASE_LID_78), CASE_OPEN_FRONT, None),
+        a if a < 42.0 => (Some(CASE_LID_30_BACK), CASE_OPEN_FRONT, Some(LID_30_EDGE)),
+        a if a < 66.0 => (Some(CASE_LID_54_BACK), CASE_OPEN_FRONT, None),
+        a if a < 90.0 => (Some(CASE_LID_78_BACK), CASE_OPEN_FRONT, None),
         _ => (Some(CASE_OPEN_BACK), CASE_OPEN_FRONT, None),
     };
     // Each bud on its way from its seat (small, in the case) to its place beside the case: it
@@ -142,11 +125,11 @@ pub fn header_posed(info: &HeaderInfo, scale: f64, pose: &Pose) -> Header {
         let travel = smoothstep(0.35, 1.0, u);
         let seated_h = case.k * SEAT_SCALE * (b.3 - b.1);
         let (sx, sy) = (case.at_x(if left { SEAT_X.0 } else { SEAT_X.1 }), case.at_y(SEAT_Y));
-        let out_x = if left { BUD_OUT_X.0 } else { BUD_OUT_X.1 };
+        let out_x = if left { BUD_OUT_X.0 } else { lerp(BUD_OUT_X.0, BUD_OUT_X.1, gl) };
         let h = lerp(seated_h, OUT_H, travel);
         let bw = h * aspect;
         let cx = lerp(sx + seated_h * aspect / 2.0, out_x, travel);
-        let y = lerp(sy - lift, PIC_Y + 4.0, travel) - ARC * 4.0 * travel * (1.0 - travel) + crate::math::round(bob * scale) / scale;
+        let y = lerp(sy - lift, MODEL_BASE - OUT_H, travel) - ARC * 4.0 * travel * (1.0 - travel) + crate::math::round(bob * scale) / scale;
         (art, Place::art(b, bw, cx - bw / 2.0, y, scale), u >= 0.45)
     });
     if let Some(back) = back {
@@ -171,14 +154,12 @@ pub fn header_posed(info: &HeaderInfo, scale: f64, pose: &Pose) -> Header {
         }
     }
 
-    // The levels: with both buds in the case one "Buds" level (the emptier) beside the case's;
-    // as a bud comes out its level glides out under it, and the one still in the case is labelled
-    // L or R beside the case's; with both out, the case's level moves to the middle. Each level's
-    // place is set for the four states and blended by how far each bud is out.
-    let blend = |[both_in, left_out, right_out, both_out]: [f64; 4]| {
-        both_in * (1.0 - gl) * (1.0 - gr) + left_out * gl * (1.0 - gr) + right_out * (1.0 - gl) * gr + both_out * gl * gr
-    };
-    let (xl, xr) = (blend(LEVEL_X_LEFT), blend(LEVEL_X_RIGHT));
+    // Keep the original Fluent battery icons and labels, with room for 100% in each column.
+    let y0 = crate::math::floor(GAUGE_Y * scale) as i32;
+    let strip_width = frame.width;
+    let strip = || Canvas::rect(strip_width, round(GAUGE_H * scale) + 2);
+    let mut l = Layers { ink: strip(), ok: strip(), warn: strip(), top: strip() };
+    let xf = Xf::new(scale, 0.0, -(y0 as f64));
     let mut level = |x: f64, value: Option<(i32, bool)>, label: Option<&str>| {
         gauge(&mut l, xf, x, GAUGE_Y, value, info.low_warning);
         let color = match value {
@@ -186,31 +167,38 @@ pub fn header_posed(info: &HeaderInfo, scale: f64, pose: &Pose) -> Header {
             Some((p, _)) if p <= info.low_warning => c.warn,
             _ => c.text,
         };
-        let pct = value.map_or_else(|| String::from("\u{2014}"), |(p, _)| alloc::format!("{p}%"));
-        // Digits centred on the gauge: the baseline a pixel above its bottom.
-        let baseline = GAUGE_Y + GAUGE_H - 1.0;
-        text(x + GAUGE_W + 7.0, baseline, &pct, false, Align::Left, color);
+        let pct = value.map_or_else(|| String::from("—"), |(p, _)| alloc::format!("{p}%"));
+        let y = GAUGE_Y + GAUGE_H / 2.0;
+        frame.text(&pct, (x + GAUGE_W + 7.0, x + 58.0), y, TEXT_SIZE, Font::Body, color, Align::Left);
         if let Some(label) = label {
-            text(x - 5.0, baseline, label, false, Align::Right, c.label);
+            frame.text(label, ((x - 40.0).max(0.0), x - 5.0), y, TEXT_SIZE, Font::Body, c.secondary, Align::Right);
         }
     };
-    level(blend(LEVEL_X_CASE), info.case, Some("Case"));
-    if gl < 0.15 && gr < 0.15 {
+    let paired = travel < 0.5;
+    level(lerp(MID + 50.0, CASE_SIDE_X, travel) - 8.0, info.case, Some("Case"));
+    if paired {
         let buds = match (info.left, info.right) {
             (Some(a), Some(b)) => Some((a.0.min(b.0), a.1 || b.1)),
             (a, b) => a.or(b),
         };
-        level(xl, buds, Some("Buds"));
+        level(MID - 58.0, buds, Some("Buds"));
     } else {
-        // The bud still in the case says which it is; one that's out stands over its level.
-        level(xl, info.left, (gl < 0.5 && gr >= 0.5).then_some("L"));
-        level(xr, info.right, (gr < 0.5 && gl >= 0.5).then_some("R"));
+        let (first, second, seated) = if gl < 0.5 {
+            (info.right, info.left, Some("L"))
+        } else {
+            (info.left, info.right, (gr < 0.5).then_some("R"))
+        };
+        level(BUD_OUT_X.0 - 24.0, first, None);
+        level(BUD_OUT_X.1 - 24.0, second, seated);
     }
-
+    let offset = (y0 * strip_width * 4) as usize;
+    let band = &mut frame.bgra[offset..offset + l.ink.alpha.len() * 4];
+    let mut pixels = band.to_vec();
     for (layer, color) in [(&l.ink, c.ink), (&l.ok, c.ok), (&l.warn, c.warn), (&l.top, c.ink)] {
-        bgra = over(bgra, &layer.to_bgra(rgb(color)));
+        pixels = over(pixels, &layer.to_bgra(rgb(color)));
     }
-    Header { scale, width: w, height: h, background: c.bg, bgra, texts }
+    band.copy_from_slice(&pixels);
+    frame
 }
 
 fn rgb(c: u32) -> Rgb {
@@ -226,11 +214,13 @@ fn round(v: f64) -> i32 {
 /// The pictures, generated by `tools/header_art.py`: layered SVGs, one flat tone per path, in
 /// painting order. The buds are "Airpods Pro" by Alex Martynov (SVG Repo #324521, CC Attribution);
 /// the case was drawn for QuickTooth (`tools/airpods_case.py`). All in the drawing's 128-unit box.
-const BUD_LEFT: &str = include_str!("../../../assets/header-bud-left.svg");
-const BUD_RIGHT: &str = include_str!("../../../assets/header-bud-right.svg");
-const CASE_CLOSED: &str = include_str!("../../../assets/header-case-closed.svg");
-const CASE_OPEN_BACK: &str = include_str!("../../../assets/header-case-open-back.svg");
-const CASE_OPEN_FRONT: &str = include_str!("../../../assets/header-case-open-front.svg");
+type Contours = &'static [&'static [(i16, i16)]];
+type Picture = &'static [(&'static str, Contours)];
+include!(concat!(env!("OUT_DIR"), "/pictures.rs"));
+
+fn points(paths: Contours) -> Vec<Vec<Pt>> {
+    paths.iter().map(|path| path.iter().map(|&(x, y)| Pt { x: x as f64 / 100.0, y: y as f64 / 100.0 }).collect()).collect()
+}
 
 /// Ink bounds (left, top, right, bottom), drawing units: each bud, and the case (closed and open
 /// share its place, so they swap without moving).
@@ -239,20 +229,10 @@ const BUD_RIGHT_BOUNDS: (f64, f64, f64, f64) = (66.97, 36.32, 120.5, 111.66);
 const CASE_BOUNDS: (f64, f64, f64, f64) = (9.45, 22.31, 118.55, 117.55);
 /// The open case's back half with the lid part of the way open (`tools/header_lid_frames.py`), and
 /// the lowest of them's front edge, above which seated buds are cut off (case units).
-const CASE_LID_30: &str = include_str!("../../../assets/header-case-lid-30-back.svg");
-const CASE_LID_54: &str = include_str!("../../../assets/header-case-lid-54-back.svg");
-const CASE_LID_78: &str = include_str!("../../../assets/header-case-lid-78-back.svg");
 const LID_30_EDGE: f64 = 56.8;
-/// Where each bud's level's gauge sits (x, header px) with both buds in, the left out, the right out
-/// and both out, and the case's; spaced so labels and numbers never meet.
-const LEVEL_X_LEFT: [f64; 4] = [66.0, 12.0, 12.0, 12.0];
-const LEVEL_X_RIGHT: [f64; 4] = [66.0, 75.0, 75.0, 75.0];
-// Once the case is on the right, its "Case" level is centred under it (the label, gauge and
-// number span 31 px left of the gauge to 47 px right of it).
-const LEVEL_X_CASE: [f64; 4] = [152.0, CASE_SIDE_X - 8.0, CASE_SIDE_X - 8.0, CASE_SIDE_X - 8.0];
 /// Where the case's middle goes once a bud is out, and where each bud stands then (header px).
-const CASE_SIDE_X: f64 = 172.0;
-const BUD_OUT_X: (f64, f64) = (36.0, 94.0);
+const CASE_SIDE_X: f64 = 207.0;
+const BUD_OUT_X: (f64, f64) = (47.0, 120.0);
 /// The faded case: how far it sinks, how tall its fading bottom is (header px), in how many steps.
 const FADE_SINK: f64 = 8.0;
 const FADE_HEIGHT: f64 = 14.0;
@@ -265,12 +245,13 @@ const SEAT_SCALE: f64 = 0.72;
 const SEAT_X: (f64, f64) = (19.73, 69.73);
 const SEAT_Y: f64 = 45.92;
 const SEAT_CUT: f64 = 72.92;
-/// The picture's top, the case's width and a standing bud's height, header px.
-const PIC_Y: f64 = 20.0;
+/// The case and loose buds rest on one baseline above the gauges, in header pixels.
+const MODEL_BASE: f64 = GAUGE_Y - 12.0;
 const CASE_W: f64 = 60.0;
+const CASE_H: f64 = CASE_W * (CASE_BOUNDS.3 - CASE_BOUNDS.1) / (CASE_BOUNDS.2 - CASE_BOUNDS.0);
 const OUT_H: f64 = 45.0;
 
-fn bud(left: bool) -> (&'static str, (f64, f64, f64, f64)) {
+fn bud(left: bool) -> (Picture, (f64, f64, f64, f64)) {
     if left { (BUD_LEFT, BUD_LEFT_BOUNDS) } else { (BUD_RIGHT, BUD_RIGHT_BOUNDS) }
 }
 
@@ -315,7 +296,7 @@ struct Painter<'a> {
 
 impl Painter<'_> {
     /// One layered picture at `place`, at `opacity`, optionally only between two heights (header px).
-    fn art(&mut self, svg: &str, place: Place, band: Option<(f64, f64)>, opacity: f64) {
+    fn art(&mut self, tones: Picture, place: Place, band: Option<(f64, f64)>, opacity: f64) {
         if opacity <= 0.004 {
             return;
         }
@@ -324,16 +305,15 @@ impl Painter<'_> {
             Some((top, bottom)) => Clip::NONE.intersect(f64::NEG_INFINITY, place.v0 + (top - place.oy) / place.k, f64::INFINITY, place.v0 + (bottom - place.oy) / place.k),
             None => Clip::NONE,
         };
-        let tones = parse_tones(svg).unwrap_or_default();
         // The status light is painted again over its ring, so it reads at this size.
-        let light = tones.iter().filter(|t| t.0 == "led").cloned().collect::<Vec<_>>();
-        for (name, contours) in tones.into_iter().chain(light) {
+        let light = tones.iter().filter(|t| t.0 == "led");
+        for &(name, contours) in tones.iter().chain(light) {
             let (color, alpha) = match name {
                 "led" => (self.led_color(), 1.0),
                 _ => tone(name, self.connected, self.light),
             };
             self.canvas.clear();
-            self.canvas.fill_clipped(&contours, alpha * opacity, place.xf(), clip);
+            self.canvas.fill_clipped(&points(contours), alpha * opacity, place.xf(), clip);
             let layer = self.canvas.to_bgra(rgb(color));
             *self.bgra = over(core::mem::take(self.bgra), &layer);
         }
@@ -351,11 +331,11 @@ impl Painter<'_> {
 
 /// The closed case once both buds are out: faint, a little lower, its bottom fading out in steps as
 /// if behind a low wall, all by how far it has faded (`opacity` from 1 to [`motion::FADED`]).
-fn faded_case(paint: &mut Painter<'_>, art: &str, case: Place, opacity: f64) {
+fn faded_case(paint: &mut Painter<'_>, art: Picture, case: Place, opacity: f64) {
     let k = crate::math::clamp((1.0 - opacity) / (1.0 - motion::FADED), 0.0, 1.0);
     let case = Place { oy: case.oy + FADE_SINK * k, ..case };
     // The wall's top, header px; above the fade the case is whole, below the wall it's hidden.
-    let wall = PIC_Y + 56.0 + (1.0 - k) * 30.0;
+    let wall = MODEL_BASE + (1.0 - k) * 30.0;
     let fade_top = wall - FADE_HEIGHT;
     paint.art(art, case, Some((f64::NEG_INFINITY, fade_top)), opacity);
     for i in 1..FADE_STEPS {
@@ -461,7 +441,7 @@ mod tests {
 
     #[test]
     fn sizes_text_and_background() {
-        for (scale, w, h) in [(1.0, 236, 102), (1.25, 295, 128), (1.5, 354, 153), (2.0, 472, 204)] {
+        for (scale, w, h) in [(1.0, 274, 126), (1.25, 342, 158), (1.5, 411, 189), (1.75, 480, 220), (2.0, 548, 252)] {
             let hd = header(&info(Pods::OneOut { left: true }, true, false), scale);
             assert_eq!((hd.width, hd.height, hd.bgra.len() as i32), (w, h, w * h * 4), "{scale}");
         }
@@ -469,25 +449,63 @@ mod tests {
         let t: Vec<&str> = hd.texts.iter().map(|t| t.text.as_str()).collect();
         // Both in: the case's level and one for the buds (the emptier, so it warns).
         assert_eq!(t, ["AirPods Pro", "\u{2014}", "Case", "20%", "Buds"]);
-        assert_eq!((hd.texts[1].color, hd.texts[3].color, hd.texts[4].color), (DARK.disabled, DARK.warn, DARK.label));
+        assert_eq!((hd.texts[1].color, hd.texts[3].color, hd.texts[4].color), (DARK.disabled, DARK.warn, DARK.secondary));
         // The left out: its level alone under it; the right, still in, labelled beside the case's.
         let hd = header(&info(Pods::OneOut { left: true }, true, false), 1.0);
         let t: Vec<&str> = hd.texts.iter().map(|t| t.text.as_str()).collect();
         assert_eq!(t, ["AirPods Pro", "\u{2014}", "Case", "80%", "20%", "R"]);
+        let hd = header(&info(Pods::OneOut { left: false }, true, false), 1.0);
+        let t: Vec<&str> = hd.texts.iter().map(|t| t.text.as_str()).collect();
+        assert_eq!(t, ["AirPods Pro", "—", "Case", "20%", "80%", "L"]);
         // Both out: the buds' levels under them, unlabelled; the case's still says so.
         let hd = header(&info(Pods::Out, true, false), 1.0);
         let t: Vec<&str> = hd.texts.iter().map(|t| t.text.as_str()).collect();
         assert_eq!(t, ["AirPods Pro", "\u{2014}", "Case", "80%", "20%"]);
-        assert_eq!(&hd.bgra[..4], &[0x2C, 0x2C, 0x2C, 0xFF]);
-        assert_eq!(header(&info(Pods::Open, true, true), 1.0).background, 0xF9F9F9);
+        // In both themes the gap between the buds is the same flat surface as the menu.
+        for (light, palette) in [(false, &DARK), (true, &LIGHT)] {
+            let hd = header(&info(Pods::Out, true, light), 1.0);
+            let x = round((BUD_OUT_X.0 + BUD_OUT_X.1) / 2.0);
+            let gap = ((hd.height / 2 * hd.width + x) * 4) as usize;
+            let bg = (palette.bg | 0xFF000000).to_le_bytes();
+            assert_eq!(&hd.bgra[..4], &bg);
+            assert_eq!(&hd.bgra[gap..gap + 4], &bg);
+        }
+    }
+
+    #[test]
+    fn only_selectable_commands_highlight_and_header_text_keeps_the_status() {
+        use crate::controller::{CMD_AUTOSTART, CMD_STATUS};
+        use crate::host::MenuItem;
+        let status = MenuItem::command(CMD_STATUS, "Desk — Headset — Connected · 70%").grayed(true);
+        let start = MenuItem::command(CMD_AUTOSTART, "Start with Windows");
+        let checked = start.clone().checked(true);
+        let disabled = start.clone().grayed(true);
+        let picture = status.clone().with_header(alloc::rc::Rc::new(header(&info(Pods::Out, true, false), 1.0)));
+        assert!(row(&picture, 1.0, false).hover.is_none());
+        for light in [true, false] {
+            for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+                let title = row(&status, scale, light);
+                assert!(title.hover.is_none());
+                assert_eq!(title.face.texts[0].text, "Desk — Headset");
+                assert_eq!(title.face.texts[1].text, "Connected · 70%");
+                assert!(row(&disabled, scale, light).hover.is_none());
+                let off = row(&start, scale, light);
+                assert_eq!(title.face.width, off.face.width);
+                assert_ne!(off.face.bgra, off.hover.unwrap().bgra);
+                assert_ne!(off.face.bgra, row(&checked, scale, light).face.bgra);
+            }
+        }
     }
 
     #[test]
     fn the_pictures_are_read_and_every_tone_is_known() {
-        for svg in [BUD_LEFT, BUD_RIGHT, CASE_CLOSED, CASE_OPEN_BACK, CASE_OPEN_FRONT, CASE_LID_30, CASE_LID_54, CASE_LID_78] {
-            let tones = parse_tones(svg).unwrap();
+        for &(picture, svg) in ORIGINALS {
+            let tones = crate::icon::glyph::parse_tones(svg).unwrap();
+            assert_eq!(picture.len(), tones.len());
             assert!(tones.len() > 5);
-            for (name, contours) in tones {
+            for (&(compiled, paths), (name, contours)) in picture.iter().zip(tones) {
+                assert_eq!(compiled, name);
+                assert_eq!(points(paths), contours);
                 assert!(name == "led" || tone(name, true, false).0 != 0xFF00FF, "{name}");
                 assert!(!contours.is_empty());
             }

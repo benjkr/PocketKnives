@@ -243,6 +243,7 @@ pub fn parse_glyph(svg: &str) -> Option<Glyph> {
 }
 
 /// A layered picture: each `<path data-tone="…" d="…">`, in order; `None` if one can't be read.
+#[cfg(test)]
 pub(crate) fn parse_tones(svg: &str) -> Option<Vec<(&str, Vec<Vec<Pt>>)>> {
     path_tags(svg).map(|tag| Some((attr(tag, "data-tone")?, parse_path(attr(tag, "d")?)?))).collect()
 }

@@ -10,7 +10,9 @@ Part of QuickTooth's specs (index in [`AGENTS.md`](../../AGENTS.md)). What it do
   taskbar, including while the PC is locked.
 - **Real**: the app's own code. The core (`core/`) is compiled to WebAssembly through `web/`: the
   renderer, the controller and the tunables, so the same pixels, timers and log lines as the exe.
-- **Simulated**: Windows' own drawing of the taskbar, tray, tooltip and menu (`web/shell.js`,
+  The main menu's normal and highlighted rows come from the core as pixels and text runs.
+- **Simulated**: Windows' own drawing of the taskbar, tray, tooltip, menu frame, fonts and
+  Device submenu (`web/shell.js`,
   `web/menu.js`, measured from real captures in `reference/`). Also Win32 timers on the 15.625 ms
   system tick (`SetTimer(83)` fires every 94.8 ms), the device worker (`web/tray.js`) and Bluetooth
   (`web/bluetooth.js`).
@@ -48,6 +50,8 @@ Part of QuickTooth's specs (index in [`AGENTS.md`](../../AGENTS.md)). What it do
 - `shot`, `run <scenario>` (scripted flows with assertions and optional MP4/GIF), `frames`
   (an animation contact sheet; `--compare --tune Name=value` sets numbers side by side), `parity`,
   `menu-check`, `test` (all fidelity checks and scenarios), `open` (a window with a control panel).
+- `bun examples/try-popup.mjs` opens the menu over a simulated tray. Controls move the mock
+  AirPods, change the battery reading and switch themes. Reset reloads the sample session.
 - The `cli` step and `qt.cli` hand `--toggle`, `--connect`, … and `--set key=value…` to the running
   app as the exe does (`--set` through `AppSet`, the same core path the tray's `WM_COPYDATA`
   takes); the page's settings keep `lowBatteryPercent` and `icon` across restarts.

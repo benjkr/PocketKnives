@@ -131,7 +131,7 @@ impl TrayHost for Mock {
         Some((10, 20))
     }
     fn icon_anchor(&self) -> Option<(i32, i32)> {
-        Some((5, 6))
+        Some((50, 60))
     }
     fn track_popup_menu(&self, items: &[MenuItem], x: i32, y: i32, _light: bool) -> Op<i32> {
         self.call(format!("menu at {x},{y}"));
@@ -139,7 +139,7 @@ impl TrayHost for Mock {
         self.menus.borrow_mut().push_back((items.to_vec(), done));
         op
     }
-    fn update_menu_header(&self, _header: &quicktooth_core::popup::Header) {}
+    fn update_menu_header(&self, _header: &quicktooth_core::popup::Frame) {}
     fn end_menu(&self) {
         self.call("end_menu");
     }
@@ -316,7 +316,7 @@ fn exit_from_the_menu_reenters_without_a_borrow_panic() {
     done.ok(CMD_EXIT);
     assert!(!c.running());
     let calls = mock.took();
-    assert_eq!(calls[..2], ["emit {\"type\":\"menu\",\"open\":true}", "menu at 7,8"]);
+    assert_eq!(calls[..2], ["emit {\"type\":\"menu\",\"open\":true}", "menu at 50,52"]);
     assert_eq!(&calls[calls.len() - 5..], ["remove_icon", "end_menu", "watch off", "emit {\"type\":\"exit\"}", "exit"]);
     assert!(mock.timers.borrow().is_empty());
 }

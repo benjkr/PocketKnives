@@ -16,7 +16,7 @@ const WORKSPACE = path.resolve(REPO_ROOT, '..', '..');
 const TARGET = 'wasm32-unknown-unknown';
 const WASM = path.join(WORKSPACE, 'target', TARGET, 'release', 'quicktooth_web.wasm');
 // Relative to REPO_ROOT, as git and the log lines name them.
-const SOURCES = ['core', 'web', 'assets/airpods-pro-fill.svg', 'assets/airpods-pro-line.svg',
+const SOURCES = ['core', 'web', 'assets',
   '../../Cargo.toml', '../../Cargo.lock', '../../rust-toolchain.toml', '../../.cargo/config.toml'];
 
 /** Newest modification time (ms) under the shared sources, ignoring build output. */

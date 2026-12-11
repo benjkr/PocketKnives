@@ -21,6 +21,7 @@ use quicktooth_core::controller::{CMD_AUTOSTART, CMD_DEVICE_BASE, TrayController
 use quicktooth_core::devices::{self, BtDevice, BtEndpoint, KS_NOT_ATTEMPTED, OneShot, SendResult, Snapshot};
 use quicktooth_core::exec::{self, Inline, Op, OpResult, Schedule};
 use quicktooth_core::host::{DeviceBackend, Event, IconImage, MenuItem, TrayHost};
+use quicktooth_core::popup::{self, Font};
 use quicktooth_core::icon::{self, AnimPhase, IconState};
 use quicktooth_core::json::{self, Value};
 use quicktooth_core::settings::{self, Settings};
@@ -439,14 +440,8 @@ fn point(xy: &str) -> Option<(i32, i32)> {
     Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
 }
 
-/// The menu as the mock shell takes it: `[{id,text,grayed,checked} | {separator} | {text,grayed,submenu}]`.
-fn menu_json(items: &[MenuItem]) -> String {
-    let mut w = String::new();
-    write_menu(&mut w, items);
-    w
-}
-
-fn write_menu(w: &mut String, items: &[MenuItem]) {
+/// Main menu rows carry their pictures. The device list uses the shell's ordinary menu drawing.
+fn write_menu(w: &mut String, items: &[MenuItem], style: Option<(f64, bool)>) {
     w.push('[');
     for (i, item) in items.iter().enumerate() {
         if i > 0 {
@@ -477,10 +472,17 @@ fn write_menu(w: &mut String, items: &[MenuItem]) {
             }
             if let Some(sub) = &item.submenu {
                 w.push_str(",\"submenu\":");
-                write_menu(w, sub);
+                write_menu(w, sub, None);
             }
-            if let Some(h) = &item.header {
-                write_header(w, h);
+        }
+        if let Some((scale, light)) = style {
+            let row = popup::row(item, scale, light);
+            write_frame(w, if item.header.is_some() { "header" } else { "face" }, &row.face);
+            if let Some(hot) = &row.hover {
+                write_frame(w, "hover", hot);
+            }
+            if i == 0 {
+                w.push_str(&format!(",\"border\":\"#{:06X}\"", row.face.border));
             }
         }
         w.push('}');
@@ -488,24 +490,19 @@ fn write_menu(w: &mut String, items: &[MenuItem]) {
     w.push(']');
 }
 
-/// `,"header":{"w","h","background","rgba":<base64>,"texts":[{x,y,size,text,bold,align,color}]}`: the
-/// owner-drawn picture item, as the exe draws it.
-fn write_header(w: &mut String, h: &quicktooth_core::popup::Header) {
-    w.push_str(&format!(",\"header\":{{\"w\":{},\"h\":{},\"background\":\"#{:06X}\",\"rgba\":\"", h.width, h.height, h.background));
+fn write_frame(w: &mut String, key: &str, h: &popup::Frame) {
+    w.push_str(&format!(",\"{key}\":{{\"w\":{},\"h\":{},\"background\":\"#{:06X}\",\"rgba\":\"", h.width, h.height, h.background));
     base64(w, &to_rgba(&h.bgra));
     w.push_str("\",\"texts\":[");
     for (i, t) in h.texts.iter().enumerate() {
         if i > 0 {
             w.push(',');
         }
-        w.push_str(&format!("{{\"x\":{},\"y\":{},\"size\":{},\"text\":", t.x, t.y, t.size));
+        w.push_str(&format!("{{\"left\":{},\"right\":{},\"y\":{},\"size\":{},\"text\":", t.left, t.right, t.y, t.size));
         json::write_str(w, &t.text);
-        let align = match t.align {
-            quicktooth_core::popup::Align::Left => "left",
-            quicktooth_core::popup::Align::Center => "center",
-            quicktooth_core::popup::Align::Right => "right",
-        };
-        w.push_str(&format!(",\"bold\":{},\"align\":\"{align}\",\"color\":\"#{:06X}\"}}", t.bold, t.color));
+        let face = match t.font { Font::Body => "body", Font::Semibold => "semibold", Font::Fluent => "fluent" };
+        let align = match t.align { popup::Align::Left => "left", popup::Align::Center => "center", popup::Align::Right => "right" };
+        w.push_str(&format!(",\"face\":\"{face}\",\"align\":\"{align}\",\"color\":\"#{:06X}\"}}", t.color));
     }
     w.push_str("]}");
 }
@@ -602,16 +599,17 @@ impl TrayHost for WebHost {
     }
 
     fn track_popup_menu(&self, items: &[MenuItem], x: i32, y: i32, light: bool) -> Op<i32> {
-        let json = menu_json(items);
+        let mut json = String::new();
+        write_menu(&mut json, items, Some((popup::scale(self.icon_size()), light)));
         let (id, op) = pending(|r| Ok(r.num as i32));
         unsafe { js_track_popup_menu(self.0, id, json.as_ptr(), json.len(), x, y, light as i32) };
         op
     }
 
-    fn update_menu_header(&self, header: &quicktooth_core::popup::Header) {
+    fn update_menu_header(&self, header: &popup::Frame) {
         // `{"header":…}`: the same object the menu's items carry.
         let mut json = String::from("{\"id\":0");
-        write_header(&mut json, header);
+        write_frame(&mut json, "header", header);
         json.push('}');
         unsafe { js_update_menu_header(self.0, json.as_ptr(), json.len()) };
     }

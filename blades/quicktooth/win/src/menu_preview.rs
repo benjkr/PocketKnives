@@ -2,7 +2,7 @@
 //! buds can be (sample levels), at the bottom right of the screen, and saves a PNG of each menu
 //! window as Windows drew it. For checking the header without the tray; it sends nothing to any
 //! device and doesn't touch a running tray.
-use crate::{files, system, tray};
+use crate::{files, menu, system};
 use alloc::format;
 use alloc::string::String;
 use alloc::vec;
@@ -10,18 +10,18 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 use core::ptr::{null, null_mut};
 use quicktooth_core::battery::Pods;
+use quicktooth_core::controller::{CMD_AUTOSTART, CMD_DEVICE_BASE, CMD_DISCONNECT, CMD_EXIT, CMD_STATUS};
 use quicktooth_core::host::MenuItem;
 use quicktooth_core::popup::{self, HeaderInfo};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC,
-    HBITMAP, InvalidateRect, ReleaseDC, SRCCOPY, SelectObject, UpdateWindow,
+    ReleaseDC, SRCCOPY, SelectObject, UpdateWindow,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreatePopupMenu, CreateWindowExW, HMENU, MF_BITMAP, MF_BYCOMMAND, ModifyMenuW, DefWindowProcW, DestroyMenu, DestroyWindow, EndMenu, FindWindowW, GetSystemMetrics, GetWindowRect,
-    KillTimer, RegisterClassExW, SM_CXSCREEN, SM_CYSCREEN, SetForegroundWindow, SetTimer, TPM_BOTTOMALIGN, TPM_RETURNCMD, TPM_RIGHTALIGN,
-    TrackPopupMenuEx, WM_TIMER, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, EndMenu, GetSystemMetrics, GetWindowRect, KillTimer, RegisterClassExW,
+    SM_CXSCREEN, SM_CYSCREEN, SetTimer, TPM_RIGHTALIGN, WM_DRAWITEM, WM_MEASUREITEM, WM_TIMER, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
 struct State {
@@ -36,9 +36,6 @@ struct Anim {
     info: HeaderInfo,
     scale: f64,
     elapsed: f64,
-    /// The menu and the header item's current bitmap (as integers: handles aren't `Send`).
-    menu: isize,
-    bitmap: isize,
     frames: Vec<(i32, i32, Vec<u8>)>,
 }
 
@@ -52,7 +49,6 @@ const SEQUENCE: [(Pods, f64); 6] = [
     (Pods::Closed, 2600.0),
 ];
 const TICK_MS: f64 = 94.8;
-const HEADER_ID: i32 = 9;
 
 static STATE: pk::sync::Mutex<Option<RefCell<State>>> = pk::sync::Mutex::new(None);
 
@@ -63,8 +59,9 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
+        WM_MEASUREITEM | WM_DRAWITEM => return unsafe { menu::owner_draw(hwnd, msg, lparam) },
         WM_TIMER if wparam == 2 => {
-            if !with(tick).unwrap_or(false) {
+            if !with(|s| tick(s, hwnd)).unwrap_or(false) {
                 unsafe {
                     KillTimer(hwnd, 2);
                     EndMenu();
@@ -74,8 +71,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         }
         WM_TIMER => {
             unsafe { KillTimer(hwnd, wparam) };
-            let menu = unsafe { FindWindowW(pk::w!("#32768"), null()) };
-            if !menu.is_null() {
+            if let Some(menu) = menu::window() {
                 let shot = capture(menu);
                 with(|s| s.shot = shot);
             }
@@ -122,7 +118,7 @@ fn capture(menu: HWND) -> Option<(i32, i32, Vec<u8>)> {
 }
 
 /// One tick of `--animate`: the next frame shown and captured; false once the sequence is over.
-fn tick(s: &mut State) -> bool {
+fn tick(s: &mut State, hwnd: HWND) -> bool {
     let Some(a) = s.anim.as_mut() else { return false };
     a.elapsed += TICK_MS;
     let mut at = 0.0;
@@ -143,18 +139,9 @@ fn tick(s: &mut State) -> bool {
     let mut info = a.info.clone();
     info.pods = a.motion.pods();
     let header = popup::header_posed(&info, a.scale, &a.motion.pose());
-    let bmp = tray::header_bitmap(&header);
-    unsafe {
-        ModifyMenuW(a.menu as HMENU, HEADER_ID as u32, MF_BYCOMMAND | MF_BITMAP, HEADER_ID as usize, bmp as *const u16);
-        DeleteObject(a.bitmap as HBITMAP);
-    }
-    a.bitmap = bmp as isize;
-    let w = unsafe { FindWindowW(pk::w!("#32768"), null()) };
-    if !w.is_null() {
-        unsafe {
-            InvalidateRect(w, null(), 0);
-            UpdateWindow(w);
-        }
+    menu::update(hwnd, &header);
+    if let Some(w) = menu::window() {
+        unsafe { UpdateWindow(w) };
         if let Some(f) = capture(w) {
             a.frames.push(f);
         }
@@ -175,15 +162,15 @@ fn sample_info(pods: Pods, light: bool) -> HeaderInfo {
     }
 }
 
-fn items(header: popup::Header) -> Vec<MenuItem> {
+fn items(header: popup::Frame) -> Vec<MenuItem> {
     vec![
-        MenuItem::command(HEADER_ID, "AirPods Pro \u{2014} Connected").grayed(true).with_header(alloc::rc::Rc::new(header)),
+        MenuItem::command(CMD_STATUS, "AirPods Pro \u{2014} Connected").grayed(true).with_header(alloc::rc::Rc::new(header)),
         MenuItem::divider(),
-        MenuItem::command(2, "Disconnect"),
-        MenuItem::submenu("Device", vec![MenuItem::command(100, "AirPods Pro  (connected)").checked(true)]),
+        MenuItem::command(CMD_DISCONNECT, "Disconnect"),
+        MenuItem::submenu("Device", vec![MenuItem::command(CMD_DEVICE_BASE, "AirPods Pro  (connected)").checked(true)]),
         MenuItem::divider(),
-        MenuItem::command(3, "Start with Windows").checked(true),
-        MenuItem::command(4, "Exit"),
+        MenuItem::command(CMD_AUTOSTART, "Start with Windows").checked(true),
+        MenuItem::command(CMD_EXIT, "Exit"),
     ]
 }
 
@@ -205,20 +192,13 @@ pub fn run(dir: &str, animate: bool) -> u32 {
     if animate {
         let info = sample_info(Pods::Closed, light);
         let motion = popup::Motion::rest(Pods::Closed);
-        let menu = unsafe { CreatePopupMenu() };
-        let bitmaps = tray::append(menu, &items(popup::header_posed(&info, scale, &motion.pose())));
-        let first = bitmaps.first().map_or(0, |b| *b as isize);
-        with(|s| s.anim = Some(Anim { motion, info, scale, elapsed: 0.0, menu: menu as isize, bitmap: first, frames: Vec::new() }));
-        unsafe {
-            SetForegroundWindow(hwnd);
-            SetTimer(hwnd, 2, TICK_MS as u32, None);
-            TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTALIGN | TPM_BOTTOMALIGN, sx - 12, sy - 60, hwnd, null());
-            DestroyMenu(menu);
-        }
+        let items = items(popup::header_posed(&info, scale, &motion.pose()));
+        with(|s| s.anim = Some(Anim { motion, info, scale, elapsed: 0.0, frames: Vec::new() }));
+        unsafe { SetTimer(hwnd, 2, TICK_MS as u32, None) };
+        menu::track(hwnd, &items, scale, light, sx - 12, sy - 60, TPM_RIGHTALIGN);
         let anim = with(|s| s.anim.take()).flatten();
         let mut code = 1;
         if let Some(a) = anim {
-            unsafe { DeleteObject(a.bitmap as HBITMAP) };
             for (i, (w, h, px)) in a.frames.iter().enumerate() {
                 let path: String = format!("{dir}\\frame-{i:04}.png");
                 if files::write_file(&path, &quicktooth_core::icon::png::encode(px, *w as usize, *h as usize)).is_ok() {
@@ -241,17 +221,8 @@ pub fn run(dir: &str, animate: bool) -> u32 {
         let info = HeaderInfo { case, ..sample_info(pods, light) };
         let items = items(popup::header(&info, scale));
         with(|s| s.shot = None);
-        let menu = unsafe { CreatePopupMenu() };
-        let bitmaps = tray::append(menu, &items);
-        unsafe {
-            SetForegroundWindow(hwnd);
-            SetTimer(hwnd, 1, 600, None);
-            TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTALIGN | TPM_BOTTOMALIGN, sx - 12, sy - 60, hwnd, null());
-            DestroyMenu(menu);
-            for b in bitmaps {
-                DeleteObject(b);
-            }
-        }
+        unsafe { SetTimer(hwnd, 1, 600, None) };
+        menu::track(hwnd, &items, scale, light, sx - 12, sy - 60, TPM_RIGHTALIGN);
         let shot = with(|s| s.shot.take()).flatten();
         match shot {
             Some((w, h, px)) => {

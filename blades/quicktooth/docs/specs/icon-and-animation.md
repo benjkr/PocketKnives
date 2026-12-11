@@ -25,7 +25,9 @@ Part of QuickTooth's specs (index in [`AGENTS.md`](../../AGENTS.md)). What the a
   with a lit band toward the top left and shade bands toward the bottom right, slate lines that
   darken on the underside, and a soft ground shadow. The open case comes in a back and a front
   half, so seated buds go between them; `tools/header_lid_frames.py` adds the back half with the
-  lid at 30°, 54° and 78° for the lid's swing.
+  lid at 30°, 54° and 78° for the lid's swing. `core/build.rs` compiles the generated paths
+  into integer coordinates in hundredths of a drawing unit for both hosts. A core test compares
+  every tone and point to the source SVGs.
 - Straight-line polygons only (`M`/`L`/`Z`): the renderer refuses curves. Each `<path>`'s
   `fill-opacity` dims its part (AirPods Pro: outline 0.85, ear tips 1); a line glyph's outline
   stays below 1 so the glow can brighten it. The AirPods Pro outline is 0.7 px wide at 16 px

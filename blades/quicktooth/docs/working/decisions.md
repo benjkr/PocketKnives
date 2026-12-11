@@ -33,12 +33,15 @@ Check the relevant entries before changing a behaviour or look; don't reintroduc
 
 - **Where the buds are**, from five rounds of mockups: the tray icon is "V1", an outlined case with
   a hinged lid, the buds staying put while the case flows down (not chosen: case and pop-out bud,
-  buds only, a cradle; a 1-bit pixel case was rejected outright). The menu header is "B", a
-  centred line-art case and buds in the menu's own colours, without L/R labels, pill backgrounds or
-  a status line (the user's edits). Before it, "B1" XP pixel art (beige panel, blue dithered scene,
+  buds only, a cradle; a 1-bit pixel case was rejected outright). The menu header keeps the
+  centred case and buds from "B", without labels on standing buds, pill backgrounds or a
+  status line (the user's edits). Before it, "B1" XP pixel art (beige panel, blue dithered scene,
   green blocks) was built and dropped as out of place in the Windows 11 menu; also not chosen: a
-  single Fluent row, level tiles, Apple glossy. It's an item of Windows' own menu rather than a
-  whole custom window, so keyboard, submenu and dismissal stay native.
+  single Fluent row, level tiles, Apple glossy. The popup stays a Windows menu so keyboard,
+  submenu and dismissal stay native.
+  The app draws its main rows together because an enabled bitmap header left a broken hover
+  highlight. Keep the original outlined battery icons and adjacent percentages at the user's
+  request.
 - **The advert watch while not connected** runs a 6 s window once a minute (the user's choice, to
   keep the CPU idle), so a case opened away from the PC shows up to a minute late.
 

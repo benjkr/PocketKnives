@@ -17,7 +17,7 @@
 //! like any other (C#'s `Task.Delay`), so it takes its place in arrival order.
 use crate::audio::Audio;
 use crate::worker::Worker;
-use crate::{ble, clock, files, icons, ipc, pnp, system};
+use crate::{ble, clock, files, icons, ipc, menu, pnp, system};
 use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, VecDeque};
 use alloc::rc::Rc;
@@ -28,7 +28,6 @@ use core::any::Any;
 use core::cell::{Cell, OnceCell, RefCell};
 use core::ptr::{null, null_mut};
 use core::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
-use pk::wide::to_wide;
 use quicktooth_core::Guid;
 use quicktooth_core::battery::BatteryReading;
 use quicktooth_core::blade_settings::{self, SetResult};
@@ -36,30 +35,21 @@ use quicktooth_core::controller::{ALL_TIMERS, TrayController};
 use quicktooth_core::devices::{OneShot, SendResult, Snapshot};
 use quicktooth_core::exec::{self, Done, Op, OpResult, Schedule, Task};
 use quicktooth_core::host::{DeviceBackend, IconImage, MenuItem, TrayHost};
-use quicktooth_core::popup::{Align, Header};
-use windows_sys::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateCompatibleDC, CreateDIBSection, CreateFontW,
-    DEFAULT_CHARSET, DEFAULT_PITCH, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, HBITMAP, InvalidateRect, OUT_DEFAULT_PRECIS, ReleaseDC,
-    SelectObject,
-    SetBkMode, SetTextAlign, SetTextColor, TA_BASELINE, TA_CENTER, TA_LEFT, TA_RIGHT, TRANSPARENT, TextOutW,
-};
+use quicktooth_core::popup;
 use windows_sys::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::System::Threading::{CreateTimerQueueTimer, DeleteTimerQueueTimer, GetCurrentThreadId, WT_EXECUTEONLYONCE};
+use windows_sys::Win32::System::Threading::{CreateTimerQueueTimer, DeleteTimerQueueTimer, WT_EXECUTEONLYONCE};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow, GetSystemMetricsForDpi};
 use windows_sys::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION, NIN_SELECT, NINF_KEY,
     NOTIFYICON_VERSION_4, NOTIFYICONDATAW, NOTIFYICONIDENTIFIER, Shell_NotifyIconGetRect, Shell_NotifyIconW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, ChangeWindowMessageFilterEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
-    DispatchMessageW, EndMenu, FindWindowW, GetCursorPos, GetMessageW, GetWindowThreadProcessId, FindWindowExW, HMENU, KillTimer, MF_BITMAP, MF_BYCOMMAND, MF_CHECKED,
-    MF_GRAYED, ModifyMenuW,
-    MF_POPUP, MF_SEPARATOR,
-    MF_STRING, MSG, MSGFLT_ALLOW, PostMessageW, PostQuitMessage, RegisterClassExW, SM_CXSMICON, SetForegroundWindow, SetTimer,
-    TPM_BOTTOMALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenuEx, TranslateMessage, WM_APP, WM_CONTEXTMENU, WM_COPYDATA, WM_DESTROY,
+    ChangeWindowMessageFilterEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EndMenu, FindWindowW, GetCursorPos,
+    GetMessageW, KillTimer, MSG, MSGFLT_ALLOW, PostMessageW, PostQuitMessage, RegisterClassExW, SM_CXSMICON, SetTimer, TPM_CENTERALIGN, TPM_RIGHTBUTTON,
+    TranslateMessage, WM_APP, WM_CONTEXTMENU, WM_COPYDATA, WM_DESTROY, WM_DRAWITEM, WM_MEASUREITEM,
     WM_DISPLAYCHANGE, WM_DPICHANGED, WM_NULL, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
@@ -89,8 +79,6 @@ struct Ui {
     msg_taskbar_created: Cell<u32>,
     msg_command: Cell<u32>,
     destroying: Cell<bool>,
-    /// The open menu and its picture header's item ID and bitmap (replaced with each new frame).
-    open_menu: Cell<Option<(HMENU, i32, HBITMAP)>>,
 }
 
 /// The UI state, set before the window exists (null on any other thread's view is never used).
@@ -204,7 +192,6 @@ pub fn run() -> u32 {
         msg_taskbar_created: Cell::new(0),
         msg_command: Cell::new(0),
         destroying: Cell::new(false),
-        open_menu: Cell::new(None),
     }));
     UI.store(ui as *const Ui as *mut Ui, Ordering::Release);
 
@@ -283,6 +270,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
     let ui: &'static Ui = unsafe { &*p };
     let c = ui.controller(); // None while CreateWindowEx is still running
     match msg {
+        WM_MEASUREITEM | WM_DRAWITEM => return unsafe { menu::owner_draw(hwnd, msg, lparam) },
         WM_TRAY => {
             if let Some(c) = c {
                 match lo_word(lparam as usize) as u32 {
@@ -551,44 +539,15 @@ impl TrayHost for WinHost {
     }
 
     /// Shows the menu modally (`TrackPopupMenuEx`), so the returned op is already complete.
-    fn track_popup_menu(&self, items: &[MenuItem], x: i32, y: i32, _light: bool) -> Op<i32> {
+    fn track_popup_menu(&self, items: &[MenuItem], x: i32, y: i32, light: bool) -> Op<i32> {
         let hwnd = self.0.hwnd();
-        let menu = unsafe { CreatePopupMenu() };
-        let bitmaps = append(menu, items);
-        let header = items.iter().find(|i| i.header.is_some()).map(|i| i.id);
-        self.0.open_menu.set(header.zip(bitmaps.first().copied()).map(|(id, bmp)| (menu, id, bmp)));
-        unsafe { SetForegroundWindow(hwnd) }; // so the menu closes when clicking elsewhere
-        let cmd = unsafe { TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, x, y, hwnd, null()) };
+        let cmd = menu::track(hwnd, items, popup::scale(self.icon_size()), light, x, y, TPM_CENTERALIGN | TPM_RIGHTBUTTON);
         unsafe { PostMessageW(hwnd, WM_NULL, 0, 0) };
-        unsafe { DestroyMenu(menu) }; // also destroys the submenus
-        // The header's current bitmap (the first one was replaced if it moved), and any others.
-        let current = self.0.open_menu.take().map(|m| m.2);
-        for b in current.into_iter().chain(bitmaps.into_iter().skip(1)) {
-            unsafe { DeleteObject(b) };
-        }
         Op::ok(cmd)
     }
 
-    fn update_menu_header(&self, header: &Header) {
-        let Some((menu, id, old)) = self.0.open_menu.get() else { return };
-        let bmp = header_bitmap(header);
-        if unsafe { ModifyMenuW(menu, id as u32, MF_BYCOMMAND | MF_BITMAP, id as usize, bmp as *const u16) } == 0 {
-            unsafe { DeleteObject(bmp) };
-            return;
-        }
-        self.0.open_menu.set(Some((menu, id, bmp)));
-        unsafe { DeleteObject(old) };
-        // Redraw the open menu windows (ours are the only ones on this thread).
-        let mut w: HWND = null_mut();
-        loop {
-            w = unsafe { FindWindowExW(null_mut(), w, pk::w!("#32768"), null()) };
-            if w.is_null() {
-                break;
-            }
-            if unsafe { GetWindowThreadProcessId(w, null_mut()) } == unsafe { GetCurrentThreadId() } {
-                unsafe { InvalidateRect(w, null(), 0) };
-            }
-        }
+    fn update_menu_header(&self, header: &popup::Frame) {
+        menu::update(self.0.hwnd(), header);
     }
 
     fn end_menu(&self) {
@@ -614,105 +573,6 @@ impl TrayHost for WinHost {
     }
 
     fn emit(&self, _event: &quicktooth_core::host::Event<'_>) {} // the simulator's timeline only
-}
-
-fn round_i32(v: f64) -> i32 {
-    quicktooth_core::math::round(v) as i32
-}
-
-/// A Windows 11 menu puts a bitmap item where text goes, 38 px in, and ends 60 px past the widest
-/// item (measured at 96 DPI; sim/web/menu.js has the same). The picture starts this much further
-/// in, so it sits in the middle of the menu.
-const MENU_TEXT_X: f64 = 38.0;
-const MENU_RIGHT_PAD: f64 = 60.0;
-
-/// The menu's picture header as a bitmap: the core's pixels, then its text in Segoe UI. A bitmap
-/// item, not an owner-drawn one: one owner-drawn item turns off Windows' theme for the whole menu.
-pub(crate) fn header_bitmap(h: &Header) -> HBITMAP {
-    let colorref = |c: u32| ((c & 0xFF) << 16) | (c & 0xFF00) | (c >> 16);
-    let pad = round_i32((MENU_RIGHT_PAD - MENU_TEXT_X) * h.scale);
-    let width = h.width + pad;
-    let mut bmi: BITMAPINFO = unsafe { core::mem::zeroed() };
-    bmi.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
-    bmi.bmiHeader.biWidth = width;
-    bmi.bmiHeader.biHeight = -h.height; // top-down
-    bmi.bmiHeader.biPlanes = 1;
-    bmi.bmiHeader.biBitCount = 32;
-    bmi.bmiHeader.biCompression = BI_RGB;
-    unsafe {
-        let screen = GetDC(null_mut());
-        let dc = CreateCompatibleDC(screen);
-        ReleaseDC(null_mut(), screen);
-        let mut bits = null_mut();
-        let bmp = CreateDIBSection(dc, &bmi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
-        if bmp.is_null() || bits.is_null() {
-            DeleteDC(dc);
-            return bmp;
-        }
-        let px = core::slice::from_raw_parts_mut(bits as *mut u32, (width * h.height) as usize);
-        px.fill(h.background);
-        for y in 0..h.height as usize {
-            for x in 0..h.width as usize {
-                let i = (y * h.width as usize + x) * 4;
-                px[y * width as usize + pad as usize + x] = u32::from_le_bytes([h.bgra[i], h.bgra[i + 1], h.bgra[i + 2], h.bgra[i + 3]]);
-            }
-        }
-        let old_bmp = SelectObject(dc, bmp);
-        SetBkMode(dc, TRANSPARENT as i32);
-        for t in &h.texts {
-            let font = CreateFontW(
-                -t.size, 0, 0, 0, if t.bold { 600 } else { 400 }, 0, 0, 0, DEFAULT_CHARSET as u32, OUT_DEFAULT_PRECIS as u32,
-                CLIP_DEFAULT_PRECIS as u32, CLEARTYPE_QUALITY as u32, DEFAULT_PITCH as u32, pk::w!("Segoe UI"),
-            );
-            let old = SelectObject(dc, font);
-            let align = match t.align {
-                Align::Left => TA_LEFT,
-                Align::Center => TA_CENTER,
-                Align::Right => TA_RIGHT,
-            };
-            SetTextAlign(dc, align | TA_BASELINE);
-            let text = to_wide(&t.text);
-            SetTextColor(dc, colorref(t.color));
-            TextOutW(dc, pad + t.x, t.y, text.as_ptr(), (text.len() - 1) as i32); // without the terminating null
-            SelectObject(dc, old);
-            DeleteObject(font);
-        }
-        SelectObject(dc, old_bmp);
-        DeleteDC(dc);
-        // GDI's text leaves alpha at 0, and the themed menu blends 32-bit bitmaps by alpha: the
-        // picture is opaque.
-        let px = core::slice::from_raw_parts_mut(bits as *mut u8, (width * h.height * 4) as usize);
-        for p in px.chunks_exact_mut(4) {
-            p[3] = 0xFF;
-        }
-        bmp
-    }
-}
-
-/// Fills `menu`; returns the header bitmaps, to delete once the menu is destroyed.
-pub(crate) fn append(menu: HMENU, items: &[MenuItem]) -> Vec<HBITMAP> {
-    let mut bitmaps = Vec::new();
-    for item in items {
-        let grayed = if item.grayed { MF_GRAYED } else { 0 };
-        let text = item.text.as_deref().map(to_wide);
-        let text_ptr = text.as_ref().map_or(null(), |t| t.as_ptr());
-        if item.separator {
-            unsafe { AppendMenuW(menu, MF_SEPARATOR, 0, null()) };
-        } else if let Some(h) = &item.header {
-            let bmp = header_bitmap(h);
-            // Enabled: Windows dims a disabled bitmap. Picking it does nothing.
-            unsafe { AppendMenuW(menu, MF_BITMAP, item.id as usize, bmp as *const u16) };
-            bitmaps.push(bmp);
-        } else if let Some(children) = &item.submenu {
-            let sub = unsafe { CreatePopupMenu() };
-            bitmaps.extend(append(sub, children));
-            unsafe { AppendMenuW(menu, MF_POPUP | grayed, sub as usize, text_ptr) };
-        } else {
-            let checked = if item.checked { MF_CHECKED } else { 0 };
-            unsafe { AppendMenuW(menu, MF_STRING | grayed | checked, item.id as usize, text_ptr) };
-        }
-    }
-    bitmaps
 }
 
 // ---------------------------------------------------------------------------- DeviceBackend
