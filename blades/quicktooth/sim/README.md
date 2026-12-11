@@ -52,10 +52,16 @@ bun qt-sim.mjs test
 
 # Click around yourself (window with a control panel: profiles, time controls, tunables, live log)
 bun qt-sim.mjs open
+
+# Start with the popup open. Try moving the buds, low battery, and light or dark mode.
+bun examples/try-popup.mjs
 ```
 
 Output goes to `sim/out/` (git-ignored). Every `run` writes the screenshots, `quicktooth.log` in the
 real app's format, `timeline.json` (app, shell and Bluetooth events merged) and `final-state.json`.
+
+In the popup preview, right-click the simulated tray icon or use **Show menu** to reopen it.
+**Reset** restores the sample AirPods, including after choosing another device or Exit.
 
 ## Commands
 

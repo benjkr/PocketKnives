@@ -50,6 +50,8 @@ Part of QuickTooth's specs (index in [`AGENTS.md`](../../AGENTS.md)). What it do
 - `shot`, `run <scenario>` (scripted flows with assertions and optional MP4/GIF), `frames`
   (an animation contact sheet; `--compare --tune Name=value` sets numbers side by side), `parity`,
   `menu-check`, `test` (all fidelity checks and scenarios), `open` (a window with a control panel).
+- `bun examples/try-popup.mjs` opens the menu over a simulated tray. Controls move the mock
+  AirPods, change the battery reading and switch themes. Reset reloads the sample session.
 - The `cli` step and `qt.cli` hand `--toggle`, `--connect`, … and `--set key=value…` to the running
   app as the exe does (`--set` through `AppSet`, the same core path the tray's `WM_COPYDATA`
   takes); the page's settings keep `lowBatteryPercent` and `icon` across restarts.
