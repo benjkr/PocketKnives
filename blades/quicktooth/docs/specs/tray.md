@@ -63,8 +63,9 @@ The behaviour is `core/src/controller.rs` (shared); `win/src/tray.rs` is its Win
   Icons, and asks DWM for rounded corners. Only available commands highlight. The passive header
   shows the device name (ellipsized to fit) over the status and any battery reading. Below it are
   Connect or Disconnect, Device ▸, a divider, Start with Windows with an on/off switch, and Exit.
-- While the buds' place is known, the name sits above the shaded AirPods on a softly lit
-  background. The status text stays on the disabled menu item. The pictures
+- While the buds' place is known, the name sits above the shaded AirPods on the menu's flat
+  background. The loose buds and case share a baseline above the battery readings.
+  The status text stays on the disabled menu item. The pictures
   (`assets/header-*.svg`, [icon](icon-and-animation.md)) turn grey when disconnected.
   With both buds seated the case is centred. The Fluent battery gauges underneath show
   "Buds" (the emptier bud, charging if either charges) and "Case". A single loose bud stands

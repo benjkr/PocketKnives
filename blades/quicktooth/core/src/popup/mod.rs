@@ -39,7 +39,6 @@ pub enum Align {
 struct Palette {
     bg: u32,
     border: u32,
-    light: u32,
     hot: u32,
     rule: u32,
     text: u32,
@@ -52,11 +51,11 @@ struct Palette {
 }
 
 const DARK: Palette = Palette {
-    bg: 0x202226, light: 0x38414F, hot: 0x33363C, rule: 0x393C41, text: 0xF6F7FA, secondary: 0xC0C5CE,
+    bg: 0x202226, hot: 0x33363C, rule: 0x393C41, text: 0xF6F7FA, secondary: 0xC0C5CE,
     disabled: 0x9298A3, border: 0x44464B, ink: 0xF2F2F2, accent: 0x81C9FF, ok: 0x6CCB5F, warn: 0xFFA348,
 };
 const LIGHT: Palette = Palette {
-    bg: 0xFAFBFC, light: 0xDBE3EF, hot: 0xE9EDF1, rule: 0xE0E3E7, text: 0x191B20, secondary: 0x505863,
+    bg: 0xFAFBFC, hot: 0xE9EDF1, rule: 0xE0E3E7, text: 0x191B20, secondary: 0x505863,
     disabled: 0x747A83, border: 0xD6D9DE, ink: 0x282828, accent: 0x006AB5, ok: 0x0F7B0F, warn: 0xC2500A,
 };
 
@@ -94,7 +93,6 @@ pub fn header_posed(info: &HeaderInfo, scale: f64, pose: &Pose) -> Frame {
     let c = if info.light { &LIGHT } else { &DARK };
     let mut frame = Frame::new(HEIGHT, scale, c);
     frame.title(&info.name, c);
-    studio_light(&mut frame, c);
 
     // The picture: the case, centred (open while a bud is in it, closed and faint once both are
     // out); a bud that's out stands beside it.
@@ -109,7 +107,7 @@ pub fn header_posed(info: &HeaderInfo, scale: f64, pose: &Pose) -> Frame {
     // With both out the case slides the rest of the way to its own reading.
     let both = gl.min(gr);
     let case_x = lerp(MID, (BUD_OUT_X.1 + CASE_SIDE_X) / 2.0, travel) + both * (CASE_SIDE_X - BUD_OUT_X.1) / 2.0;
-    let case = Place::art(CASE_BOUNDS, CASE_W, case_x - CASE_W / 2.0, PIC_Y + 4.0 + pose.drop, scale);
+    let case = Place::art(CASE_BOUNDS, CASE_W, case_x - CASE_W / 2.0, MODEL_BASE - crate::math::round(CASE_H) + pose.drop, scale);
     // The lid drawing nearest the lid's angle, and where it cuts off seated buds (case units).
     let (back, front, lid_edge) = match pose.lid {
         a if a < 14.0 => (None, CASE_CLOSED, None),
@@ -131,7 +129,7 @@ pub fn header_posed(info: &HeaderInfo, scale: f64, pose: &Pose) -> Frame {
         let h = lerp(seated_h, OUT_H, travel);
         let bw = h * aspect;
         let cx = lerp(sx + seated_h * aspect / 2.0, out_x, travel);
-        let y = lerp(sy - lift, PIC_Y + 4.0, travel) - ARC * 4.0 * travel * (1.0 - travel) + crate::math::round(bob * scale) / scale;
+        let y = lerp(sy - lift, MODEL_BASE - OUT_H, travel) - ARC * 4.0 * travel * (1.0 - travel) + crate::math::round(bob * scale) / scale;
         (art, Place::art(b, bw, cx - bw / 2.0, y, scale), u >= 0.45)
     });
     if let Some(back) = back {
@@ -203,25 +201,6 @@ pub fn header_posed(info: &HeaderInfo, scale: f64, pose: &Pose) -> Frame {
     frame
 }
 
-/// Diffuse light behind the pearl shells. It falls away to the menu surface on every edge.
-fn studio_light(frame: &mut Frame, c: &Palette) {
-    let (base, light) = (c.bg.to_le_bytes(), c.light.to_le_bytes());
-    let falloff = |p: usize, length: i32| {
-        let d = (2 * p + 1) as f64 / length as f64 - 1.0;
-        let a = 1.0 - d * d;
-        a * a
-    };
-    for (y, row) in frame.bgra.chunks_exact_mut(frame.width as usize * 4).enumerate() {
-        let intensity = falloff(y, frame.height);
-        for (x, pixel) in row.chunks_exact_mut(4).enumerate() {
-            let t = intensity * falloff(x, frame.width);
-            for k in 0..3 {
-                pixel[k] = (lerp(base[k] as f64, light[k] as f64, t) + 0.5) as u8;
-            }
-        }
-    }
-}
-
 fn rgb(c: u32) -> Rgb {
     Rgb { r: (c >> 16) as u8, g: ((c >> 8) & 0xFF) as u8, b: (c & 0xFF) as u8 }
 }
@@ -266,9 +245,10 @@ const SEAT_SCALE: f64 = 0.72;
 const SEAT_X: (f64, f64) = (19.73, 69.73);
 const SEAT_Y: f64 = 45.92;
 const SEAT_CUT: f64 = 72.92;
-/// The picture's top, the case's width and a standing bud's height, header px.
-const PIC_Y: f64 = 36.0;
+/// The case and loose buds rest on one baseline above the gauges, in header pixels.
+const MODEL_BASE: f64 = GAUGE_Y - 12.0;
 const CASE_W: f64 = 60.0;
+const CASE_H: f64 = CASE_W * (CASE_BOUNDS.3 - CASE_BOUNDS.1) / (CASE_BOUNDS.2 - CASE_BOUNDS.0);
 const OUT_H: f64 = 45.0;
 
 fn bud(left: bool) -> (Picture, (f64, f64, f64, f64)) {
@@ -355,7 +335,7 @@ fn faded_case(paint: &mut Painter<'_>, art: Picture, case: Place, opacity: f64) 
     let k = crate::math::clamp((1.0 - opacity) / (1.0 - motion::FADED), 0.0, 1.0);
     let case = Place { oy: case.oy + FADE_SINK * k, ..case };
     // The wall's top, header px; above the fade the case is whole, below the wall it's hidden.
-    let wall = PIC_Y + 56.0 + (1.0 - k) * 30.0;
+    let wall = MODEL_BASE + (1.0 - k) * 30.0;
     let fade_top = wall - FADE_HEIGHT;
     paint.art(art, case, Some((f64::NEG_INFINITY, fade_top)), opacity);
     for i in 1..FADE_STEPS {
@@ -481,8 +461,15 @@ mod tests {
         let hd = header(&info(Pods::Out, true, false), 1.0);
         let t: Vec<&str> = hd.texts.iter().map(|t| t.text.as_str()).collect();
         assert_eq!(t, ["AirPods Pro", "\u{2014}", "Case", "80%", "20%"]);
-        assert_eq!(&hd.bgra[..4], &(DARK.bg | 0xFF000000).to_le_bytes());
-        assert_eq!(header(&info(Pods::Open, true, true), 1.0).background, LIGHT.bg);
+        // In both themes the gap between the buds is the same flat surface as the menu.
+        for (light, palette) in [(false, &DARK), (true, &LIGHT)] {
+            let hd = header(&info(Pods::Out, true, light), 1.0);
+            let x = round((BUD_OUT_X.0 + BUD_OUT_X.1) / 2.0);
+            let gap = ((hd.height / 2 * hd.width + x) * 4) as usize;
+            let bg = (palette.bg | 0xFF000000).to_le_bytes();
+            assert_eq!(&hd.bgra[..4], &bg);
+            assert_eq!(&hd.bgra[gap..gap + 4], &bg);
+        }
     }
 
     #[test]
