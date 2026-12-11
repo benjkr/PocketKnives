@@ -70,6 +70,7 @@ pub const CMD_DISCONNECT: i32 = 2;
 pub const CMD_AUTOSTART: i32 = 3;
 pub const CMD_EXIT: i32 = 4;
 pub const CMD_STATUS: i32 = 9;
+pub(crate) const STATUS_SEPARATOR: &str = " — ";
 pub const CMD_DEVICE_BASE: i32 = 100;
 
 const MS_PER_MINUTE: f64 = 60_000.0;
@@ -138,7 +139,7 @@ struct State {
     /// (host ms), and the frame shown.
     header_motion: Option<popup::Motion>,
     header_at: f64,
-    header_shown: Option<Vec<u8>>,
+    header_shown: Option<Rc<popup::Frame>>,
 
     icon_added: bool,
     add_attempts: i32,
@@ -306,7 +307,7 @@ impl TrayController {
         match ev {
             "select" => self.toggle("click"),
             "keyselect" => self.toggle("key"),
-            "contextmenu" => self.show_menu(x, y),
+            "contextmenu" => self.show_menu(Some((x, y))),
             _ => {}
         }
     }
@@ -321,11 +322,7 @@ impl TrayController {
             tray_commands::CONNECT => self.start_action(OneShot::Connect, "cli"),
             tray_commands::DISCONNECT => self.start_action(OneShot::Disconnect, "cli"),
             tray_commands::EXIT => self.exit(),
-            tray_commands::SHOW_MENU => {
-                if let Some((x, y)) = self.host().icon_anchor() {
-                    self.show_menu(x, y);
-                }
-            }
+            tray_commands::SHOW_MENU => self.show_menu(None),
             tray_commands::CLOSE_MENU => self.host().end_menu(),
             _ => {}
         }
@@ -582,10 +579,8 @@ impl TrayController {
         }
         let Some(connected) = target else {
             log::info(&format!("{source}: no target device"));
-            if source != "cli"
-                && let Some((x, y)) = self.host().cursor_pos()
-            {
-                self.show_menu(x, y);
+            if source != "cli" {
+                self.show_menu(self.host().cursor_pos());
             }
             return;
         };
@@ -789,8 +784,8 @@ impl TrayController {
         let battery = self.battery_text();
         let (label, status) = (self.device_label(), self.status_text());
         match battery {
-            Some(b) => format!("{label} — {status} · {b}"),
-            None => format!("{label} — {status}"),
+            Some(b) => format!("{label}{STATUS_SEPARATOR}{status} · {b}"),
+            None => format!("{label}{STATUS_SEPARATOR}{status}"),
         }
     }
 
@@ -1183,9 +1178,12 @@ impl TrayController {
     // ------------------------------------------------------------------ menu
 
     /// Builds the popup menu, shows it (modal on Windows), then runs the chosen command.
-    fn show_menu(&self, x: i32, y: i32) {
+    fn show_menu(&self, fallback: Option<(i32, i32)>) {
+        let anchor = self.host().icon_anchor();
+        let Some((x, y)) = anchor.or(fallback) else { return };
+        let gap = if anchor.is_some() { popup::gap(self.st().icon_size) } else { 0 };
         let me = self.clone();
-        self.spawn(async move { me.show_menu_async(x, y).await });
+        self.spawn(async move { me.show_menu_async(x, y - gap).await });
     }
 
     async fn show_menu_async(&self, x: i32, y: i32) {
@@ -1193,7 +1191,7 @@ impl TrayController {
         self.maybe_scan_battery(int(T::MenuBatteryMaxAgeS) as f64 * 1000.0);
         let mut status = MenuItem::command(CMD_STATUS, self.status_line()).grayed(true);
         if let Some(header) = self.menu_header() {
-            status = status.with_header(Rc::new(header));
+            status = status.with_header(header);
         }
         let mut items = alloc::vec![status, MenuItem::divider()];
 
@@ -1259,16 +1257,16 @@ impl TrayController {
 
     /// The menu's picture header while the buds' place is known ([`crate::popup`]); it starts
     /// moving with the buds while the menu is open.
-    fn menu_header(&self) -> Option<popup::Header> {
+    fn menu_header(&self) -> Option<Rc<popup::Frame>> {
         let (info, scale) = self.header_info()?;
         let motion = popup::Motion::rest(info.pods);
-        let header = popup::header_posed(&info, scale, &motion.pose());
+        let header = Rc::new(popup::header_posed(&info, scale, &motion.pose()));
         let now = self.host().now_ms();
         {
             let mut st = self.st_mut();
             st.header_motion = Some(motion);
             st.header_at = now;
-            st.header_shown = Some(header.bgra.clone());
+            st.header_shown = Some(header.clone());
         }
         self.host().set_timer(TIMER_HEADER, int(T::AnimFrameMs));
         Some(header)
@@ -1292,9 +1290,10 @@ impl TrayController {
         let Some((mut info, scale)) = self.header_info() else { return };
         info.pods = self.st().header_motion.as_ref().map_or(info.pods, popup::Motion::pods);
         let header = popup::header_posed(&info, scale, &pose);
-        let changed = self.st().header_shown.as_deref() != Some(header.bgra.as_slice());
+        let changed = self.st().header_shown.as_deref() != Some(&header);
         if changed {
-            self.st_mut().header_shown = Some(header.bgra.clone());
+            let header = Rc::new(header);
+            self.st_mut().header_shown = Some(header.clone());
             self.host().update_menu_header(&header);
         }
     }
@@ -1318,7 +1317,7 @@ impl TrayController {
             low_warning: self.settings().low_battery_warning(),
             light: self.st().light_taskbar,
         };
-        Some((info, size.max(16) as f64 / 16.0))
+        Some((info, popup::scale(size)))
     }
 
     fn on_menu_command(&self, cmd: i32) {

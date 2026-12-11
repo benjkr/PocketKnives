@@ -19,7 +19,7 @@ use crate::devices::{OneShot, SendResult, Snapshot};
 use crate::exec::Op;
 use crate::icon::AnimPhase;
 use crate::num::fmt_r;
-use crate::popup::Header;
+use crate::popup::Frame;
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -52,12 +52,12 @@ pub trait TrayHost {
     /// The icon is no longer shown or needed: free its native handle, if the host made one.
     fn release_icon(&self, icon: &IconImage);
     fn cursor_pos(&self) -> Option<(i32, i32)>;
-    /// Where a menu opened by command (`--show-menu`) is anchored: the icon's top centre.
+    /// The icon button's top centre, in physical screen pixels.
     fn icon_anchor(&self) -> Option<(i32, i32)>;
-    /// Shows the popup menu; completes with the chosen command ID (0 = dismissed).
+    /// Shows the popup with its bottom centre at (x, y). Returns the command ID (0 = dismissed).
     fn track_popup_menu(&self, items: &[MenuItem], x: i32, y: i32, light: bool) -> Op<i32>;
     /// The open menu's picture header has a new frame ([`crate::popup`]): show it in place.
-    fn update_menu_header(&self, header: &Header);
+    fn update_menu_header(&self, header: &Frame);
     fn end_menu(&self);
     /// Marks our notification-area entry as promoted; returns the promotion result's name.
     fn promote_self(&self) -> String;
@@ -185,7 +185,7 @@ pub struct MenuItem {
     pub submenu: Option<Vec<MenuItem>>,
     /// Drawn as this picture instead of its text ([`crate::popup`]); the text stays for the log
     /// and accessibility.
-    pub header: Option<Rc<Header>>,
+    pub header: Option<Rc<Frame>>,
 }
 
 impl MenuItem {
@@ -197,7 +197,7 @@ impl MenuItem {
         MenuItem { id: 0, text: None, grayed: false, checked: false, separator: true, submenu: None, header: None }
     }
 
-    pub fn with_header(mut self, header: Rc<Header>) -> Self {
+    pub fn with_header(mut self, header: Rc<Frame>) -> Self {
         self.header = Some(header);
         self
     }

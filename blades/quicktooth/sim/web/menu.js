@@ -55,23 +55,25 @@ function fillTextGdi(ctx, text, x, y, fontPx, font) {
 export function layoutMenu(items, s, M = MENU_METRICS) {
   const r = (v) => Math.round(v * s);
   const fontPx = M.fontPx * s;
-  let maxText = 0;
-  for (const it of items) if (!it.separator && !it.header) maxText = Math.max(maxText, textWidth(it.text, fontPx, M.font));
-  const arrow = items.some((it) => it.submenu) ? r(M.arrowExtra) : 0;
-  // An owner-drawn picture item (the app's header) is as wide and tall as its picture.
-  // A picture item sits where text goes; the exe pads it by rightPad − textX on the left, so it
-  // ends up in the middle of the menu.
-  const pad = r(M.rightPad) - r(M.textX);
-  for (const it of items) if (it.header) maxText = Math.max(maxText, it.header.w + pad);
-  const width = Math.ceil(r(M.textX) + maxText + r(M.rightPad) + arrow);
-  let y = r(M.border + M.pad);
+  const inset = r(M.border + M.pad);
+  const face = items[0]?.header ?? items[0]?.face;
+  let width;
+  if (face) {
+    width = face.w + 2 * inset;
+  } else {
+    let maxText = 0;
+    for (const it of items) if (!it.separator) maxText = Math.max(maxText, textWidth(it.text, fontPx, M.font));
+    const arrow = items.some((it) => it.submenu) ? r(M.arrowExtra) : 0;
+    width = Math.ceil(r(M.textX) + maxText + r(M.rightPad) + arrow);
+  }
+  let y = inset;
   const rows = items.map((it) => {
-    const h = it.separator ? r(M.sepH) : it.header ? it.header.h : r(M.itemH);
+    const h = it.header?.h ?? it.face?.h ?? r(it.separator ? M.sepH : M.itemH);
     const row = { ...it, top: y, height: h };
     y += h;
     return row;
   });
-  return { width, height: y + r(M.border + M.pad), rows, s, fontPx };
+  return { width, height: y + inset, rows, s, fontPx, inset, background: face?.background };
 }
 
 /** TrackPopupMenuEx placement with TPM_BOTTOMALIGN | TPM_LEFTALIGN, clamped to the monitor (measured). */
@@ -103,15 +105,15 @@ export function drawMenu(ctx, lay, { theme = 'dark', hot = -1, M = MENU_METRICS 
   const s = lay.s, r = (v) => Math.round(v * s);
   const W = lay.width, H = lay.height;
   ctx.save();
-  ctx.fillStyle = C.border;
+  ctx.fillStyle = lay.rows[0]?.border ?? C.border;
   ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = C.bg;
+  ctx.fillStyle = lay.background ?? C.bg;
   const b = r(M.border);
   ctx.fillRect(b, b, W - 2 * b, H - 2 * b);
 
   lay.rows.forEach((row, i) => {
-    if (row.header) {
-      drawHeader(ctx, row.header, r(M.textX) + r(M.rightPad) - r(M.textX), row.top);
+    if (row.header || row.face) {
+      drawFrame(ctx, i === hot && row.hover ? row.hover : row.header ?? row.face, lay.inset, row.top);
       return;
     }
     if (row.separator) {
@@ -151,18 +153,31 @@ export function drawMenu(ctx, lay, { theme = 'dark', hot = -1, M = MENU_METRICS 
   ctx.restore();
 }
 
-/** The app's owner-drawn header: its pixels, then its text in Segoe UI, as the exe draws it with GDI. */
-function drawHeader(ctx, h, x0, y0) {
-  const bytes = Uint8ClampedArray.from(atob(h.rgba), (c) => c.charCodeAt(0));
-  ctx.putImageData(new ImageData(bytes, h.w, h.h), x0, y0);
-  ctx.textBaseline = 'alphabetic';
+/** The core's row and text runs, using the same system fonts and end ellipsis as GDI. */
+function drawFrame(ctx, h, x0, y0) {
+  h.image ??= new ImageData(new Uint8ClampedArray(Uint8Array.fromBase64(h.rgba).buffer), h.w, h.h);
+  ctx.putImageData(h.image, x0, y0);
+  ctx.textBaseline = 'middle';
   for (const t of h.texts) {
-    ctx.font = `${t.bold ? '600 ' : ''}${t.size}px ${MENU_METRICS.font}`;
+    const font = t.face === 'fluent' ? '"Segoe Fluent Icons"' : MENU_METRICS.font;
+    ctx.font = `${t.face === 'semibold' ? '600 ' : ''}${t.size}px ${font}`;
     ctx.textAlign = t.align;
     ctx.fillStyle = t.color;
-    ctx.fillText(t.text, x0 + t.x, y0 + t.y);
+    let text = t.text;
+    const width = t.right - t.left;
+    if (ctx.measureText(text).width > width) {
+      const chars = [...text];
+      let lo = 0, hi = chars.length;
+      while (lo + 1 < hi) {
+        const mid = (lo + hi) >> 1;
+        if (ctx.measureText(chars.slice(0, mid).join('') + '…').width <= width) lo = mid;
+        else hi = mid;
+      }
+      text = chars.slice(0, lo).join('') + '…';
+    }
+    const x = t.align === 'center' ? (t.left + t.right) / 2 : t.align === 'left' ? t.left : t.right;
+    ctx.fillText(text, x0 + x, y0 + t.y);
   }
-  ctx.textAlign = 'left';
 }
 
 /** Index of the row at window-relative y, or -1. */

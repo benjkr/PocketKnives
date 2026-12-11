@@ -10,7 +10,9 @@ Part of QuickTooth's specs (index in [`AGENTS.md`](../../AGENTS.md)). What it do
   taskbar, including while the PC is locked.
 - **Real**: the app's own code. The core (`core/`) is compiled to WebAssembly through `web/`: the
   renderer, the controller and the tunables, so the same pixels, timers and log lines as the exe.
-- **Simulated**: Windows' own drawing of the taskbar, tray, tooltip and menu (`web/shell.js`,
+  The main menu's normal and highlighted rows come from the core as pixels and text runs.
+- **Simulated**: Windows' own drawing of the taskbar, tray, tooltip, menu frame, fonts and
+  Device submenu (`web/shell.js`,
   `web/menu.js`, measured from real captures in `reference/`). Also Win32 timers on the 15.625 ms
   system tick (`SetTimer(83)` fires every 94.8 ms), the device worker (`web/tray.js`) and Bluetooth
   (`web/bluetooth.js`).

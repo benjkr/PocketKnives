@@ -44,7 +44,7 @@ Two smaller things help as well:
 - **An AirPods Pro icon in the taskbar.** Solid with dimmed ear tips when connected; the reverse when not (hollow, dimmed pods with solid ear tips). **Click** it to connect or disconnect. Prefer plain AirPods? Pick **Tray icon → AirPods** in PocketKnives Settings: solid when connected, a dimmed outline when not.
 - **A short animation while it works.** A short glow runs around the outline of each earbud; when connected, the earbuds snap together and fill in.
 - **Battery level** in the tooltip, e.g. "AirPods Pro — Connected · 80%", read from the AirPods' own Bluetooth broadcast.
-- **A right-click menu.** Connect/Disconnect, pick which Bluetooth headset the icon controls, and Start with Windows.
+- **Right-click the tray icon** to see the buds and case with their battery levels when available, connect or disconnect, choose a headset, or switch Start with Windows on or off.
 - **It matches your taskbar.** White on a dark taskbar, dark on a light one, sharp at any display scaling.
 - **Command-line control** (`--toggle`), so you can bind a keyboard shortcut to it.
 
@@ -64,7 +64,7 @@ On first run QuickTooth:
 
 - picks your paired AirPods automatically (any paired Bluetooth headset whose name contains "AirPods");
 - puts its icon on the taskbar, next to the `^` overflow arrow;
-- doesn't start with Windows until you tick **Start with Windows** in its right-click menu, or run `QuickTooth.exe --autostart on`. To turn that off, untick it again, run `QuickTooth.exe --autostart off`, or use Settings → Apps → Startup.
+- doesn't start with Windows until you turn on **Start with Windows** in its right-click menu, or run `QuickTooth.exe --autostart on`. To turn that off, use the same switch, run `QuickTooth.exe --autostart off`, or use Settings → Apps → Startup.
 
 To use a different headset, right-click the icon and choose **Device**.
 
@@ -96,7 +96,7 @@ The source is Rust, in three crates:
 | `core/src/controller.rs` | the tray behaviour: connect/disconnect, timeouts, tooltip, menu |
 | `core/src/icon/` | drawing the icons and their animation |
 | `core/src/tunables.rs` | every timing and animation number |
-| `win/src/tray.rs` | the Windows side of the tray icon (window, notification icon, menu) |
+| `win/src/tray.rs`, `win/src/menu.rs` | the Windows side of the tray icon and popup menu |
 | `win/src/audio.rs` | finding the headset and sending connect/disconnect |
 | `win/src/ble.rs` | reading the battery broadcast |
 | `win/src/cli.rs` | the command-line options |

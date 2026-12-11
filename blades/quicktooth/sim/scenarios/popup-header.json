@@ -1,6 +1,6 @@
 {
   "name": "popup-header",
-  "description": "right-click while the buds' place is known: the menu opens under a picture of the case and buds as they are (line art in the menu's colours) and the Left, Right and Case levels; without it the menu is as before",
+  "description": "the popup sits above the icon, keeps its battery header passive and opens Device by keyboard, with a text summary when the buds' place is unknown",
   "options": { "connected": true },
   "region": "1080,560,840,520",
   "steps": [
@@ -28,6 +28,15 @@
     { "rightClick": "icon" },
     { "wait": 300 },
     { "shot": "menu-both-out" },
+    { "waitFor": "s.shell.menu[0].rect[3] < s.shell.icon.top && Math.abs((s.shell.menu[0].rect[0] + s.shell.menu[0].rect[2])/2 - s.shell.icon.x) <= 1", "timeout": 100, "label": "centred above the tray button" },
+    { "click": "menu:AirPods Pro" },
+    { "expect": { "shell.menu.length": 1, "app.pending": null } },
+    { "key": "ArrowDown" },
+    { "expect": { "shell.menu.0.hot": "Disconnect" } },
+    { "key": "ArrowDown" },
+    { "key": "ArrowRight" },
+    { "expect": { "shell.menu.length": 2, "shell.menu.1.hot": "AirPods Pro  (connected)" } },
+    { "key": "Escape" },
     { "key": "Escape" },
     { "bt": ["setPods", "AirPods Pro", { "state": "closed" }] },
     { "wait": 700 },

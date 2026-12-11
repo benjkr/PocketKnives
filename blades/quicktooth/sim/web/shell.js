@@ -356,7 +356,8 @@ export class Shell {
     this._hideTooltip();
     return new Promise((resolve) => {
       const lay = layoutMenu(items, this.s);
-      const pos = placeMainMenu(lay, x, y, { width: this.geom.W, height: this.geom.H });
+      // TPM_CENTERALIGN, with the same monitor clamping as the standard left-aligned menu.
+      const pos = placeMainMenu(lay, x - Math.floor(lay.width / 2), y, { width: this.geom.W, height: this.geom.H });
       this.menu = { theme: light ? 'light' : 'dark', windows: [{ lay, pos, hot: -1, openAt: this.clock.now, parentRow: -1 }], resolve, timer: null, anchor: { x, y } };
       this._ev('menu_open', { x, y, rect: [pos.left, pos.top, pos.left + lay.width, pos.top + lay.height], items: items.map((i) => (i.separator ? '—' : i.text)) });
       this._renderMenus();
@@ -365,11 +366,12 @@ export class Shell {
 
   endMenu() { if (this.menu) this._closeMenus(0); }
 
-  /** The open menu's picture header has a new frame (ModifyMenu + a redraw on Windows). */
+  /** The open menu's picture header has a new frame. */
   updateMenuHeader(header) {
     const w = this.menu?.windows[0];
     const row = w?.lay.rows.find((r) => r.header);
     if (!row) return;
+    if (header.w !== row.header.w || header.h !== row.header.h) return; // Win32 keeps the open item's size across a DPI change.
     row.header = header;
     w._key = null; // drawn again
     this.menuHeaderFrames = (this.menuHeaderFrames ?? 0) + 1;
@@ -495,7 +497,7 @@ export class Shell {
       ctx.globalAlpha = k;
       if (this.o.dwm) {
         // Windows 11 DWM: small rounded corners and a soft shadow on popup menus (not in WM_PRINT; extrapolated).
-        const r = 4 * this.s;
+        const r = (w.lay.background ? 8 : 4) * this.s;
         ctx.save();
         ctx.shadowColor = `rgba(0,0,0,${m.theme === 'dark' ? 0.36 : 0.18})`;
         ctx.shadowBlur = 12 * this.s; ctx.shadowOffsetY = 4 * this.s;

@@ -6,7 +6,8 @@ Part of QuickTooth's specs (index in [`AGENTS.md`](../../AGENTS.md)). Keep it cu
 
 - `cd sim; bun qt-sim.mjs test` (about a minute) runs:
   - `parity`: the browser build's icons against `QuickTooth.exe --render-icons`, within 1/255.
-  - `menu-check`: the menu against real Win32 menu captures.
+  - `menu-check`: standard menu layout and drawing against real Win32 captures. The
+    `popup-header` and `header-anim` scenarios exercise the main menu's own rows.
   - Taskbar geometry against UI Automation measurements.
   - Physical-pixel integrity at 100–200% scaling.
   - Every scenario in `sim/scenarios` that asserts something.

@@ -10,8 +10,8 @@ Read "Where code goes" and "Rules" before writing code; use the file map to loca
   crate, `QuickTooth.exe`).
 - **Browser glue**: `web/` (the `quicktooth-web` WebAssembly crate) and `sim/web/core.js`,
   `sim/web/tray.js` (JS side).
-- **What Windows itself draws** (taskbar, tooltip box, menu box): the simulator's `sim/web/shell.js`
-  and `menu.js`, kept true to the measurements in `sim/reference/`.
+- **What Windows itself draws** (taskbar, tooltip box, native menu frame and submenu): the
+  simulator's `sim/web/shell.js` and `menu.js`, kept true to the measurements in `sim/reference/`.
 - **What any Rust blade needs instead of std** (entry point, heap, arguments, console, threads):
   the suite's `crates/pk`, not here.
 
@@ -48,12 +48,13 @@ Read "Where code goes" and "Rules" before writing code; use the file map to loca
     tray commands. `exec.rs`: the executor.
   - `icon/`: the renderer (`mod.rs` phases, `raster.rs`, `glyph.rs` SVG and outline, `png.rs`,
     `sort.rs` .NET's sort). `tunables.rs`, `math.rs`, `num.rs`.
-  - `popup/`: the menu's picture header (its pictures: `assets/header-*.svg`);
+  - `popup/`: the menu's picture header and main rows. `core/build.rs` compiles `assets/header-*.svg`;
     `icon/case.rs`: the case icon.
   - `settings.rs` (settings.json), `blade_settings.rs` (`--settings` lines, `--set` checks),
     `devices.rs`, `battery.rs` (readings, the Apple advert), `log.rs`, `json.rs`, `guid.rs`.
 - `win/src` (`QuickTooth.exe`, `no_std` on `pk`): `main.rs`, `tray.rs` (window, notify icon,
-  timers, menus, the hosts and scheduler), `cli.rs`, `worker.rs` (the device thread), `audio.rs`
+  timers, the hosts and scheduler), `menu.rs` (native menu and owner drawing), `menu_preview.rs`
+  (sample menus), `cli.rs`, `worker.rs` (the device thread), `audio.rs`
   (Core Audio, KS), `pnp.rs` (cfgmgr32), `ble.rs` (battery scan, advert watch), `files.rs` (settings folder, log,
   saving), `system.rs` (autostart, theme, promotion, dark menus), `ipc.rs` (names other programs
   use), `clock.rs`, `selftest.rs`, `icons.rs` (HICONs and the `--render-icons` sheets). `build.rs`

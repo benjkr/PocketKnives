@@ -152,7 +152,8 @@ Every knob can be set alone: `hfpMs`, `hfpTailChance`/`hfpTailMs`, `a2dpAfterHfp
 | Icon pixels (static + every animation frame) | the app's own renderer; matches `QuickTooth.exe --render-icons` within 1/255 (mean 0.03–0.05) | `parity` |
 | Tray behaviour (state machine, timers, log lines, tooltip, menu contents) | the app's own `TrayController`; only Win32 and Bluetooth are simulated | `test` (scenarios) |
 | Icon reaching the screen unresampled at 100–200 %, and after a runtime DPI change | exact, max Δ 0 | `test` (pixels) |
-| Popup menu: size, items, placement, submenu, colours | measured from real menus; exact geometry | `menu-check` |
+| Main popup | core draws the rows, the simulator supplies Segoe UI and Segoe Fluent Icons | `popup-header`, `header-anim`, `menu` |
+| Standard Windows menus, including the Device list | measured from real menus | `menu-check` |
 | Animation cadence | measured: `SetTimer(83)` ticks every ~94.8 ms (~10.5 fps) | `reference/probe/timerprobe.cs` |
 | Connect/disconnect timings | calibrated on the real log | `reference/metrics.json` |
 | Tooltip, hover pill | from the 1.5× demo video | extrapolated |
